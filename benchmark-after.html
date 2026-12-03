@@ -208,7 +208,7 @@ window.systemsReady195=false;
 const SINGLE_COLOUR195=new Set([11,13,14,15,20,21,27,28,29,30,31,33,35,39,40,41,42,43,44,45,46,47,50,51,52,53,54,55,56,57]);
 const knowledgeCategories195={'建築':['建材','家具','生産','設備'],'生活':['食事','暮らし','医療'],'戦闘':['武器','防具','防衛'],'神秘':['神力','天環・転送']};
 
-const GAME_VERSION="0.8.121";
+const GAME_VERSION="0.8.122";
 function setUIValue8106(el,key,value){if(String(el[key])!==String(value))el[key]=value;}
 let startupReady=false;addEventListener('keydown',e=>{if(!startupReady&&e.target.id!=='loadingRetry'){e.preventDefault();e.stopImmediatePropagation()}},{capture:true});
 const TILE=32,W=200,H=160,CHUNK=16;const canvas=document.getElementById('c');let ctx=canvas.getContext('2d',{alpha:true});const DPR=Math.min(devicePixelRatio||1,2);function resize(){canvas.width=innerWidth*DPR;canvas.height=innerHeight*DPR;ctx.setTransform(DPR,0,0,DPR,0,0)}addEventListener('resize',resize);resize();
@@ -14718,7 +14718,7 @@ function drawDof8107(){
  if(appMode!=='game'||!dofSupported874||dof874.style.display==='none'||canvas.width<1||canvas.height<1||dofReference8107)return;
  const pad=8,w=Math.round((innerWidth+pad*2)*DPR),h=Math.round((innerHeight+pad*2)*DPR);
  if(dofWorld8107.width!==w||dofWorld8107.height!==h){dofWorld8107.width=w;dofWorld8107.height=h;dofWorld8107.style.width=(innerWidth+pad*2)+'px';dofWorld8107.style.height=(innerHeight+pad*2)+'px';}
- const g=dofWorld8107.getContext('2d',{alpha:false});
+ const g=dofWorld8107.getContext('2d');
  g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.globalCompositeOperation='source-over';g.filter='none';g.fillStyle='#000';g.fillRect(0,0,w,h);
  // Match sceneTransform87 in CSS pixels, including its oversized cache margin.
  g.setTransform(DPR,0,0,DPR,0,0);
@@ -15021,6 +15021,40 @@ groundSleepPlace=function(){
 
 OUTFIT_NAMES102.push('固定色・白金の守護鎧','固定色・翠商の燕尾服','固定色・砂星の祭礼衣','固定色・花守のサロペット','固定色・月紫の舞踏服','固定色・朱白の祈祷衣');
 GENDER_PARTS162.male.outfit.push(36,37,38);GENDER_PARTS162.female.outfit.push(39,40,41);
+</script>
+
+<script>
+// Keep the same full-resolution world layers and 3px blur, but let the browser
+// composite them together. This avoids a second full-screen alpha blend and
+// a rescale of the oversized terrain into the DOF buffer on every frame.
+const dofTerrain8122=document.createElement('canvas'),dofGroup8122=document.createElement('div');
+dofGroup8122.id='dofGroup8122';dofTerrain8122.id='dofTerrain8122';
+dofWorld8107.before(dofGroup8122);dofGroup8122.append(dofTerrain8122,dofWorld8107);
+const dofStyle8122=document.createElement('style');
+dofStyle8122.textContent=`#dofGroup8122{position:absolute;left:-8px;top:-8px;overflow:hidden;background:#000;filter:blur(3px);will-change:filter;transform:translateZ(0)}#dofTerrain8122{position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none}#dofWorld8107{left:8px;top:8px;filter:none;will-change:auto;transform:none}`;
+document.head.append(dofStyle8122);
+let terrainRevision8122=0,dofTerrainRevision8122=-1;
+const composeTerrainBefore8122=composeTerrainEffects;
+composeTerrainEffects=function(...args){const reused=composeTerrainEffects.reused8106||0,result=composeTerrainBefore8122(...args);if((composeTerrainEffects.reused8106||0)===reused)terrainRevision8122++;return result;};
+// Preserve properties inspected by the existing performance meter.
+Object.defineProperty(composeTerrainEffects,'reused8106',{get:()=>composeTerrainBefore8122.reused8106||0,set:v=>composeTerrainBefore8122.reused8106=v});
+drawDof8107=function(){
+ if(appMode!=='game'||!dofSupported874||dof874.style.display==='none'||canvas.width<1||canvas.height<1||dofReference8107)return;
+ const pw=innerWidth+16,ph=innerHeight+16;
+ if(dofGroup8122.style.width!==pw+'px')dofGroup8122.style.width=pw+'px';
+ if(dofGroup8122.style.height!==ph+'px')dofGroup8122.style.height=ph+'px';
+ if(dofWorld8107.width!==canvas.width||dofWorld8107.height!==canvas.height){dofWorld8107.width=canvas.width;dofWorld8107.height=canvas.height;dofWorld8107.style.width=innerWidth+'px';dofWorld8107.style.height=innerHeight+'px';}
+ if(dofTerrain8122.width!==terrainComposite.width||dofTerrain8122.height!==terrainComposite.height){dofTerrain8122.width=terrainComposite.width;dofTerrain8122.height=terrainComposite.height;dofTerrainRevision8122=-1;}
+ if(dofTerrainRevision8122!==terrainRevision8122){const bg=dofTerrain8122.getContext('2d',{alpha:false});bg.globalCompositeOperation='copy';bg.drawImage(terrainComposite,0,0);dofTerrainRevision8122=terrainRevision8122;}
+ dofTerrain8122.style.width=(innerWidth+SCENE_PAD*2)+'px';dofTerrain8122.style.height=(innerHeight+SCENE_PAD*2)+'px';
+ const transform='translate('+(8+sceneOffsetX)+'px,'+(8+sceneOffsetY)+'px) scale('+sceneScale87+')';if(dofTerrain8122.style.transform!==transform)dofTerrain8122.style.transform=transform;
+ const fg=dofWorld8107.getContext('2d');fg.setTransform(1,0,0,1,0,0);fg.globalAlpha=1;fg.filter='none';fg.globalCompositeOperation='copy';fg.drawImage(canvas,0,0);
+};
+meterFunction8103('drawDof8107');
+dofStyle8122.textContent+='#dioramaDof874.dofReference8107>#dofGroup8122{visibility:hidden}';
+const finishMeterBefore8122=finishPerformance8103;
+finishPerformance8103=function(...args){const result=finishMeterBefore8122(...args);if(lastPerformance8103){lastPerformance8103.render8122={dofMode:'full-resolution-layer-composite',blurCssPixels:3,maskUnchanged:true,terrainPixels:dofTerrain8122.width*dofTerrain8122.height,foregroundPixels:dofWorld8107.width*dofWorld8107.height};const text=document.querySelector('#performanceResult8103 textarea');if(text)text.value=JSON.stringify(lastPerformance8103,null,2);}return result;};
+
 </script>
 <script>
 (()=>{const panel=document.createElement('section');panel.id='benchmark121';panel.style.cssText='position:fixed;left:8px;bottom:8px;z-index:100000;padding:10px;background:#fff7ef;color:#322c39;border:1px solid #b49ab4;border-radius:10px;max-width:560px;font:13px system-ui';panel.innerHTML='<b>20人・3マップ 性能検証用</b><br><input id="benchmarkFile121" type="file" accept="application/json,.json"><button id="benchmarkLoad121">検証セーブを読み込む</button><button id="benchmarkRun121" disabled>10秒計測（稼働）</button><pre id="benchmarkStatus121" style="white-space:pre-wrap;max-height:130px;overflow:auto">起動処理の完了後に読み込めるよ。</pre>';document.body.append(panel);const load=panel.querySelector('#benchmarkLoad121'),run=panel.querySelector('#benchmarkRun121'),status=panel.querySelector('#benchmarkStatus121');const ready=setInterval(()=>{load.disabled=!startupReady;if(startupReady)clearInterval(ready);},200);load.disabled=true;
