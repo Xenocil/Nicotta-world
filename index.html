@@ -208,7 +208,7 @@ window.systemsReady195=false;
 const SINGLE_COLOUR195=new Set([11,13,14,15,20,21,27,28,29,30,31,33,35,39,40,41,42,43,44,45,46,47,50,51,52,53,54,55,56,57]);
 const knowledgeCategories195={'建築':['建材','家具','生産','設備'],'生活':['食事','暮らし','医療'],'戦闘':['武器','防具','防衛'],'神秘':['神力','天環・転送']};
 
-const GAME_VERSION="0.8.156";
+const GAME_VERSION="0.8.157";
 function setUIValue8106(el,key,value){if(String(el[key])!==String(value))el[key]=value;}
 let startupReady=false;addEventListener('keydown',e=>{if(!startupReady&&e.target.id!=='loadingRetry'){e.preventDefault();e.stopImmediatePropagation()}},{capture:true});
 const TILE=32,W=200,H=160,CHUNK=16;const canvas=document.getElementById('c');let ctx=canvas.getContext('2d',{alpha:true});const DPR=Math.min(devicePixelRatio||1,2);function resize(){canvas.width=innerWidth*DPR;canvas.height=innerHeight*DPR;ctx.setTransform(DPR,0,0,DPR,0,0)}addEventListener('resize',resize);resize();
@@ -3799,14 +3799,49 @@ const durabilityInfoBefore156=refreshObjectInfo;refreshObjectInfo=function(){dur
 // v0.2.50: weather, persistent fire, emergency firefighting, material HP migration.
 const fires157=new Map(),scorches157=new Map(),weatherState157=new Map();Object.assign(worldMaps103,{fires157,scorches157,weatherState157});
 let lightningVisual157=null;
-function weather157(day=colonyDay,seed=WORLD_SEED){const season=Math.floor((day-1)/7)%4,p=worldHash(day,seed,1571)%100;let type;if(day<=2)type=p<25?'rain':'clear';else if(season===1)type=p<32?'clear':p<44?'heat':p<62?'rain':p<74?'storm':p<96?'thunderstorm':'dryThunder';else if(season===3)type=p<48?'clear':p<85?'snow':'blizzard';else type=p<60?'clear':p<85?'rain':p<93?'storm':p<99?'thunderstorm':'dryThunder';return{season,type,label:({clear:'晴れ',heat:'日照り',rain:'雨',storm:'嵐',thunderstorm:'雷雨',dryThunder:'乾いた雷',snow:'雪',blizzard:'吹雪'})[type],rain:['rain','storm','thunderstorm'].includes(type),snow:['snow','blizzard'].includes(type),wind:['storm','thunderstorm','blizzard'].includes(type),lightning:['thunderstorm','dryThunder'].includes(type)};}
+const WEATHER_TYPES157={
+ clear:{label:'晴れ'},heat:{label:'日照り'},rain:{label:'雨',rain:true},
+ storm:{label:'嵐',rain:true,wind:true},
+ thunderstorm:{label:'雷雨',rain:true,wind:true,lightning:true},
+ dryThunder:{label:'乾いた雷',lightning:true},snow:{label:'雪',snow:true},
+ blizzard:{label:'吹雪',snow:true,wind:true}
+};
+let weatherCycle157;
+function weather157(day=colonyDay,seed=WORLD_SEED,hour=worldClockHours){
+ const worldHour=(day-1)*24+hour;
+ // Restore the same weather from the saved clock and seed, including across midnight.
+ const sameSeed=weatherCycle157?.seed===seed&&weatherCycle157.worldSeed===WORLD_SEED;
+ const offset=sameSeed?weatherCycle157.offset:worldHash(0,seed,1574)%18;
+ const cycle=Math.floor((worldHour+offset)/18);
+ if(!sameSeed||weatherCycle157.cycle!==cycle){
+  const startsAt=cycle*18-offset;
+  const startDay=Math.floor(Math.max(0,startsAt)/24)+1;
+  const season=Math.floor((startDay-1)/7)%4;
+  const wetRoll=worldHash(cycle,seed,1571)%100,kindRoll=worldHash(cycle,seed,1575)%100;
+  const dryRoll=worldHash(cycle,seed,1576)%100;
+  const early=startDay<=2,summer=season===1,winter=season===3;
+  const wetChance=early?38:summer?68:winter?60:56;
+  let wet='clear',dry='clear';
+  if(wetRoll<wetChance){
+   if(winter)wet=kindRoll<25?'blizzard':'snow';
+   else if(early)wet='rain';
+   else if(kindRoll<(summer?45:24))wet='thunderstorm';
+   else wet=kindRoll<(summer?63:43)?'storm':'rain';
+  }
+  if(!early&&summer&&dryRoll<38)dry='heat';
+  else if(!early&&!winter&&dryRoll>=(summer?92:96))dry='dryThunder';
+  weatherCycle157={cycle,seed,worldSeed:WORLD_SEED,offset,wet,dry,wetUntil:startsAt+6+worldHash(cycle,seed,1577)%7};
+ }
+ const type=worldHour<weatherCycle157.wetUntil?weatherCycle157.wet:weatherCycle157.dry;
+ return {season:Math.floor((day-1)/7)%4,type,...WEATHER_TYPES157[type]};
+}
 weather101=(...args)=>weather157(...args);
 function ignite157(k){if(fires157.has(k)||fires157.size>=32||k<0||k>=W*H||ground[k]>=6)return false;if(!flammable829(k))return false;fires157.set(k,{age:0,heat:1,burned:0});scorch157(k,20);if(inAngelZone(k%W,Math.floor(k/W))){queueFire157(k);if(loadedMap103===activeMap103)notifyColony('火災！ 天使街の住民が消火へ向かうよ。');}wakeIdleWorkers();return true;}
 function scorch157(k,amount){scorches157.set(k,Math.min(100,(scorches157.get(k)||0)+amount));while(scorches157.size>512)scorches157.delete(scorches157.keys().next().value);if(dirtEligible96(k))setDirt(k,Math.max(dirt[k],amount));}
 function queueFire157(k,manual=false){if(!fires157.has(k)||!manual&&!inAngelZone(k%W,Math.floor(k/W)))return null;let j=jobs.find(j=>j.fire157&&idx(j.x,j.y)===k);if(!j){j={id:nextJobId++,type:'clean',fire157:true,x:k%W,y:Math.floor(k/W),buildType:0,progress:0,need:HOUR90/6,delivered:MATERIALS.map(()=>0),priority:10};jobs.push(j);}if(manual)j.userOrdered=true;return j;}
 function endFire157(k,reason){if(!fires157.delete(k))return;for(const j of [...jobs])if(j.fire157&&idx(j.x,j.y)===k)cancelJob(j);if(loadedMap103===activeMap103&&inAngelZone(k%W,Math.floor(k/W)))notifyColony(reason==='rain'?'雨で火が消えたよ。':reason==='manual'?'消火を終えたよ。':'火が消えたよ。');}
 function strikeLightning157(sequence){const k=worldHash(colonyDay,WORLD_SEED,1572+sequence)%(W*H),x=k%W,y=Math.floor(k/W);if(loadedMap103===activeMap103){lightningVisual157={map:loadedMap103,x,y,at:performance.now()};sound('thunder157');}ignite157(k);return k;}
-function tickWeatherFire157(dt){if(!(dt>0))return;const w=weather101();let state=weatherState157.get(0);if(!state||state.day!==colonyDay){state={day:colonyDay,elapsed:0,sequence:0,next:HOUR90*(3+worldHash(colonyDay,WORLD_SEED,1573)%4)};weatherState157.set(0,state);if(loadedMap103===activeMap103&&w.wind)notifyColony(w.label+'になったよ。屋根のある場所で備えよう。');}state.elapsed+=dt;tickDrought829(dt,w,state);tickSummerLightning874(w);
+function tickWeatherFire157(dt){if(!(dt>0))return;const w=weather101();let state=weatherState157.get(0);const lastType=state?.type157;if(!state||state.day!==colonyDay){state={day:colonyDay,elapsed:0,sequence:0,next:HOUR90*(3+worldHash(colonyDay,WORLD_SEED,1573)%4)};weatherState157.set(0,state);}if(w.wind&&lastType!==w.type&&loadedMap103===activeMap103)notifyColony(w.label+'になったよ。屋根のある場所で備えよう。');state.type157=w.type;state.elapsed+=dt;tickDrought829(dt,w,state);tickSummerLightning874(w);
  for(const[k,f]of [...fires157]){if(!flammable829(k)){endFire157(k,'burned');continue;}f.age+=dt;const raining=w.rain&&!roofs[k],before=f.heat;if(raining)f.heat=Math.max(0,f.heat-dt/(HOUR90*.5));const heat=(before+f.heat)/2,material=wallKinds[k]??1,burnHours=coreByMat186.get(material)?.tier===3?16:coreByMat186.get(material)?.tier===2?12:8,r=resourceAt(k%W,Math.floor(k/W));f.burned+=dt*heat/HOUR90;if(build[k]&&!natural[k]){const hp=Math.max(0,(buildingHealth.get(k)??buildingMaxHp(k))-buildingMaxHp(k)*heat*dt/(HOUR90*burnHours));buildingHealth.set(k,hp);if(hp<=0){destroyRaidBuilding(k,'fire157');nurseryState90.delete(k);roofs[k]=0;scorch157(k,85);mark(k%W,Math.floor(k/W));endFire157(k,'burned');continue;}}else if(r){if(f.burned>=6){const n=resources.indexOf(r);if(n>=0)resources.splice(n,1);resourceCells.delete(k);if(r.target)waterReservations.delete(idx(...r.target));scorch157(k,75);mark(r.x,r.y);shadowRevision++;endFire157(k,'burned');continue;}}else if(roofs[k]&&f.burned>=8){roofs[k]=0;scorch157(k,75);shadowRevision++;mark(k%W,Math.floor(k/W));endFire157(k,'burned');continue;}else if(!build[k]&&!r&&!roofs[k]&&f.age>=HOUR90){endFire157(k,'burned');continue;}if(f.heat<=1e-9){endFire157(k,'rain');continue;}spreadFire829(k,f,dt,w.rain);if(inAngelZone(k%W,Math.floor(k/W)))queueFire157(k);}
 }
 function emergencyEligible157(r){return !r.downed&&!r.away102&&!r.drafted&&r.hp>0&&r.sleep>30&&r.fullness>NEEDS.eatThreshold&&!r.mental?.despair&&!r.care&&!r.rescue&&!r.treatment&&!r.carry&&!r.forcedSleep&&!r.manualBedSleep;}
@@ -8639,7 +8674,7 @@ const specialCell186=worldCells103.find(c=>!c.special173&&c.q===-3&&c.r===1);if(
 
 function bodyGear186(r){return EQUIPMENT[r.equipment?.body]||{};}
 function activeBuff186(r,key){const b=r.buff186?.[key];return b&&b.until>simTime?b.value:0;}
-const weatherBefore186=weather157;weather157=function(day=colonyDay,seed=WORLD_SEED){let w=weatherBefore186(day,seed);const b=currentBiome173();if(b.id==='snow'&&['rain','storm','thunderstorm'].includes(w.type))w={...w,type:w.wind?'blizzard':'snow',label:w.wind?'吹雪':'雪',rain:false,snow:true,wind:w.wind,lightning:false};if(b.id==='volcano'&&w.type==='snow')w={...w,type:'clear',label:'晴れ',snow:false};if(b.id==='volcano'&&w.type==='heat')w={...w,type:'volcanicHeat',label:'火山熱波'};if(debug186.enabled&&debug186.weather){const t=debug186.weather;w={season:w.season,type:t,label:({clear:'晴れ',rain:'雨',wind:'強風',blizzard:'吹雪',heat:'日照り',volcanicHeat:'火山熱波',snow:'雪',thunderstorm:'雷雨'})[t]||t,rain:['rain','thunderstorm'].includes(t),snow:['snow','blizzard'].includes(t),wind:['wind','blizzard','thunderstorm'].includes(t),lightning:t==='thunderstorm'};}return w;};
+const weatherBefore186=weather157;weather157=function(day=colonyDay,seed=WORLD_SEED,hour=worldClockHours){let w=weatherBefore186(day,seed,hour);const b=currentBiome173();if(b.id==='snow'&&['rain','storm','thunderstorm'].includes(w.type))w={...w,type:w.wind?'blizzard':'snow',label:w.wind?'吹雪':'雪',rain:false,snow:true,wind:w.wind,lightning:false};if(b.id==='volcano'&&w.snow)w={season:w.season,type:'clear',...WEATHER_TYPES157.clear};if(b.id==='volcano'&&w.type==='heat')w={...w,type:'volcanicHeat',label:'火山熱波'};if(debug186.enabled&&debug186.weather){const t=debug186.weather;w={season:w.season,type:t,label:({clear:'晴れ',rain:'雨',wind:'強風',blizzard:'吹雪',heat:'日照り',volcanicHeat:'火山熱波',snow:'雪',thunderstorm:'雷雨'})[t]||t,rain:['rain','thunderstorm'].includes(t),snow:['snow','blizzard'].includes(t),wind:['wind','blizzard','thunderstorm'].includes(t),lightning:t==='thunderstorm'};}return w;};
 outsideTemperature=function(){if(debug186.enabled&&Number.isFinite(debug186.temperature))return debug186.temperature;const b=currentBiome173(),diurnal=Math.cos((worldClockHours-14)/24*Math.PI*2)*5,season=[0,3,-1,-4][Math.floor((colonyDay-1)/7)%4],w=weather157(),normal=Math.max(b.temp-10,Math.min(b.temp+10,b.temp+diurnal+season));return normal+weatherTemperature829(w);};
 residentTemperature=function(r){const room=roomCells(r.x,r.y),weather=weather157(),roof=room?[...room].filter(k=>roofs[k]).length/room.size:(roofs[idx(r.x,r.y)]?1:0),outside=outsideTemperature(),inside=room?20+(outside-20)*(1-roof*.7):outside;let local=0;for(let y=Math.max(0,r.y-4);y<=Math.min(H-1,r.y+4);y++)for(let x=Math.max(0,r.x-4);x<=Math.min(W-1,r.x+4);x++){const k=idx(x,y),distance=Math.abs(x-r.x)+Math.abs(y-r.y);if(distance>4)continue;if(build[k]===51)local+=8*(1-distance/6);else if(build[k]===52)local-=8*(1-distance/6);else if([11,13,14,15].includes(lightBuild174(k))&&stationLit(k))local+=2*(1-distance/6);}const weatherCooling=weather.type==='blizzard'?-10:(weather.rain?-5:0)+(weather.wind?-5:0),wet=r.wetRemaining>0&&!weather.rain?-3:0;return inside+Math.max(-15,Math.min(15,local))+(weatherCooling+wet)*(1-roof*(room&&[...room].some(k=>build[k]===53)?1:.85))+0;};
 temperatureStatus=function(r){const t=residentTemperature(r);return t<5?'極寒':t<10?'寒い':t>35?'猛暑':t>30?'暑い':'快適';};
@@ -10976,7 +11011,6 @@ function researching829(r,j=r?.job){return !!r&&r.job===j&&j?.knowledge184&&rese
 let lastResearch829=-Infinity;const researchWorked829=new WeakMap();
 function earnResearch829(amount,r){if(!(amount>0))return;const p=systems195.passive;p.elapsed+=amount;p.last=simTime;const n=Math.floor((p.elapsed+1e-8)/(HOUR90*3));if(n){p.elapsed=Math.max(0,p.elapsed-n*HOUR90*3);knowledge184.points+=n;knowledge184.earned+=n;invalidateKnowledge184();}lastResearch829=performance.now();if(r)researchWorked829.set(r,{job:r.job,at:lastResearch829});}
 function researchActive829(){return appMode==='game'&&!paused&&!saveBusy&&!arrivalEvent&&!chapter111.talk&&knowledge184.enabled&&residents.some(r=>{const work=researchWorked829.get(r);return work&&work.job===r.job&&performance.now()-work.at<1200&&!r.downed&&r.hp>0&&!r.away102&&!r.sleeping&&!r.sleepJourney&&!r.forcedSleep&&!r.path?.length&&!r.moving&&!r.directMove&&!r.carry&&!r.treatment&&!r.rescue&&!r.care&&!r.nurse193;});}
-// The existing season/day probabilities and biome overrides remain the source of weather.
 function weatherTemperature829(w){return w.type==='heat'||w.type==='volcanicHeat'?10:w.type==='snow'?-4:w.type==='blizzard'?-8:0;}
 function flammable829(k){if(!Number.isInteger(k)||k<0||k>=W*H||ground[k]>=6||natural[k])return false;const b=build[k];if(b)return coreByMat186.get(wallKinds[k]??1)?.kind==='wood';const r=resourceAt(k%W,Math.floor(k/W));return !!(r&&r.kind!=='kurupi')||!!roofs[k];}
 const spreadOffsets829=[];for(let y=-2;y<=2;y++)for(let x=-2;x<=2;x++)if(x*x+y*y<=4&&(x||y))spreadOffsets829.push([x,y]);
@@ -10985,12 +11019,23 @@ function tickDrought829(dt,w,state){if(w.type!=='heat'&&w.type!=='volcanicHeat')
 // One viewport-only precipitation renderer. All adverse-weather dimming shares one soft light mask.
 const weatherMask829=document.createElement('canvas');
 let weatherVisual829=null,weatherMaskAt829=-Infinity,weatherMaskKey829="";
+let rainMotion157=null;
+function advanceRain157(t,wind,map){
+ const vx=.115+.12*wind+.035*Math.sin(t*.0013);
+ const vy=.48+.28*wind;
+ if(rainMotion157?.map!==map)rainMotion157={map,at:t,x:0,y:0,vx,vy};
+ const motion=rainMotion157,dt=Math.max(0,Math.min(250,t-motion.at));
+ motion.x+=(motion.vx+vx)*.5*dt;
+ motion.y+=(motion.vy+vy)*.5*dt;
+ motion.at=t;motion.vx=vx;motion.vy=vy;
+ return motion;
+}
 function weatherBlend829(t){const w=weather101(),target={rain:w.rain?(w.type==='rain'?1:1.8):0,snow:w.snow?(w.type==='blizzard'?1.8:1):0,wind:w.wind?1:0,heat:['heat','volcanicHeat'].includes(w.type)?1:0,dark:w.rain||w.snow?1:0};if(!weatherVisual829||weatherVisual829.map!==loadedMap103)weatherVisual829={map:loadedMap103,at:t,...target};const dt=Math.min(250,Math.max(0,t-weatherVisual829.at));weatherVisual829.at=t;const blend=1-Math.exp(-dt/700);for(const k of Object.keys(target))weatherVisual829[k]+=(target[k]-weatherVisual829[k])*blend;return weatherVisual829;}
 function weatherScreen829(){return{x:cam.x-innerWidth/(2*cam.zoom),y:cam.y-innerHeight/(2*cam.zoom),w:innerWidth/cam.zoom,h:innerHeight/cam.zoom};}
 const weatherSeeds863=Array.from({length:560},(_,i)=>[worldHash(i,1,8291)%10000/10000,worldHash(i,2,8291)%10000/10000]);
 function drawWeather829(t){const v=weatherBlend829(t),p=weatherScreen829();if(v.dark>.005){const scale=Math.min(1,256/innerWidth),ww=Math.max(1,Math.round(innerWidth*scale)),hh=Math.max(1,Math.round(innerHeight*scale));if(weatherMask829.width!==ww||weatherMask829.height!==hh){weatherMask829.width=ww;weatherMask829.height=hh;}const g=weatherMask829.getContext('2d'),maskKey=[loadedMap103,ww,hh,Math.round(cam.x),Math.round(cam.y),cam.zoom].join(':');if(t-weatherMaskAt829>=66||maskKey!==weatherMaskKey829){weatherMaskAt829=t;weatherMaskKey829=maskKey;g.clearRect(0,0,ww,hh);const daylight=Math.max(0,Math.min(1,(weatherEnvironmentBefore157(worldClockHours).colour[1]-55)/125));g.fillStyle='rgba(24,35,64,'+(v.dark*(.065+.095*daylight))+')';g.fillRect(0,0,ww,hh);g.globalCompositeOperation='destination-out';for(const r of residents){if(!belongsWorld103(r,loadedMap103)||r.downed?.carriedBy)continue;const x=(r.rx+16-p.x)*cam.zoom*scale,y=(r.ry+8-p.y)*cam.zoom*scale,rad=85*scale;if(x< -rad||y< -rad||x>ww+rad||y>hh+rad)continue;const fade=g.createRadialGradient(x,y,4*scale,x,y,rad);fade.addColorStop(0,'rgba(0,0,0,.85)');fade.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=fade;g.fillRect(x-rad,y-rad,rad*2,rad*2);}g.globalCompositeOperation='source-over';}ctx.save();drawAtlasImage84(ctx,weatherMask829,p.x,p.y,p.w,p.h);ctx.restore();}
  if(v.heat>.005){ctx.save();ctx.fillStyle='rgba(246,137,58,'+(.075*v.heat)+')';ctx.fillRect(p.x,p.y,p.w,p.h);ctx.restore();}
- const snow=v.snow>.01,intensity=Math.max(v.rain,v.snow);if(intensity<.01)return;const count=Math.min(560,Math.ceil(innerWidth*innerHeight/7000*intensity)),wind=v.wind*18+Math.sin(t*.0007)*2,fall=snow?(.035+v.wind*.04):(.48+v.wind*.28);ctx.save();ctx.lineWidth=(snow?1.8:1.7)/cam.zoom;ctx.lineCap='round';ctx.strokeStyle='rgba(187,219,247,'+Math.min(.48,.32*intensity)+')';ctx.fillStyle='rgba(245,250,255,'+Math.min(.72,.45*intensity)+')';ctx.beginPath();for(let i=0;i<count;i++){const xx=(weatherSeeds863[i][0]*innerWidth+wind*t*.025*(.7+i%4*.1))%innerWidth,yy=(weatherSeeds863[i][1]*innerHeight+t*fall*(.8+i%5*.09))%innerHeight,x=p.x+xx/cam.zoom,y=p.y+yy/cam.zoom,tx=Math.floor(x/TILE),ty=Math.floor(y/TILE);if(tx<0||ty<0||tx>=W||ty>=H||roofs[idx(tx,ty)])continue;if(snow){ctx.moveTo(x+(1.7+(i%3)*.4)/cam.zoom*Math.cos(.3),y+(1.7+(i%3)*.4)/cam.zoom*Math.sin(.3));ctx.ellipse(x,y,(1.7+(i%3)*.4)/cam.zoom,1.9/cam.zoom,.3,0,Math.PI*2);}else{ctx.moveTo(x,y);ctx.lineTo(x+(3+wind*.45)/cam.zoom,y+(14+v.wind*7+i%5)/cam.zoom);}}if(snow)ctx.fill();else ctx.stroke();ctx.restore();}
+ const snow=v.snow>.01,intensity=Math.max(v.rain,v.snow);if(intensity<.01)return;const count=Math.min(560,Math.ceil(innerWidth*innerHeight/7000*intensity)),wind=v.wind*18+Math.sin(t*.0007)*2,fall=.035+v.wind*.04,rain=snow?null:advanceRain157(t,v.wind,loadedMap103);ctx.save();ctx.lineWidth=(snow?1.8:1.7)/cam.zoom;ctx.lineCap='round';ctx.strokeStyle='rgba(187,219,247,'+Math.min(.48,.32*intensity)+')';ctx.fillStyle='rgba(245,250,255,'+Math.min(.72,.45*intensity)+')';ctx.beginPath();for(let i=0;i<count;i++){const speed=.8+i%5*.09,xx=(weatherSeeds863[i][0]*innerWidth+(snow?wind*t*.025*(.7+i%4*.1):rain.x*speed))%innerWidth,yy=(weatherSeeds863[i][1]*innerHeight+(snow?t*fall:rain.y)*speed)%innerHeight,x=p.x+xx/cam.zoom,y=p.y+yy/cam.zoom,tx=Math.floor(x/TILE),ty=Math.floor(y/TILE);if(tx<0||ty<0||tx>=W||ty>=H||roofs[idx(tx,ty)])continue;if(snow){ctx.moveTo(x+(1.7+(i%3)*.4)/cam.zoom*Math.cos(.3),y+(1.7+(i%3)*.4)/cam.zoom*Math.sin(.3));ctx.ellipse(x,y,(1.7+(i%3)*.4)/cam.zoom,1.9/cam.zoom,.3,0,Math.PI*2);}else{const length=(14+v.wind*7+i%5)/cam.zoom;ctx.moveTo(x,y);ctx.lineTo(x+length*rain.vx/rain.vy,y+length);}}if(snow)ctx.fill();else ctx.stroke();ctx.restore();}
 // Snow cover lies over the ground only, before furniture, actors and their effects.
 const sceneWeather829=drawSceneBase;
 drawSceneBase=function(){const out=sceneWeather829(),v=weatherBlend829(performance.now());if(v.snow>.01)drawSnowCover850(.12+v.snow*.045);return out;};
