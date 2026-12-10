@@ -208,7 +208,70 @@ window.systemsReady195=false;
 const SINGLE_COLOUR195=new Set([11,13,14,15,20,21,27,28,29,30,31,33,35,39,40,41,42,43,44,45,46,47,50,51,52,53,54,55,56,57]);
 const knowledgeCategories195={'建築':['建材','家具','生産','設備'],'生活':['食事','暮らし','医療'],'戦闘':['武器','防具','防衛'],'神秘':['神力','天環・転送']};
 
-const GAME_VERSION="0.8.161";
+const GAME_VERSION="0.8.162";
+const DEFENCE_HP162={36:1.8,37:1.5,38:1.2};
+const DEFENCE_EFFECT162={
+ 4:{repair:.25},5:{siege:.25},2:{repair:.15},7:{spread:.2},8:{burn:.15},
+ 9:{range:1},10:{crit:.05},11:{poison:.15},12:{siege:.1},13:{spread:.4},
+ 14:{burn:.25},15:{range:1,hit:.05},16:{crit:.08},17:{poison:.25},18:{siege:.2},19:{stun:.5}
+};
+const DEFENCE_DIRECTIONS162=[[0,1],[-1,0],[0,-1],[1,0]];
+function defenceType162(b){return b===31||!!DEFENCE_HP162[b];}
+function defenceWallHp162(m){
+ if(m===19)return 416;
+ if(m<4)return [288,160,256,416][m]??160;
+ if(m<=6){const d=HEAVEN167.find(d=>d.m===m);return Math.round(defenceWallHp162(d.base)*[1.3,1.6,1.9][m-4]);}
+ const d=coreByMat186.get(m);
+ return Math.round(160*(d?.kind==='ore'?1.8:1)*(d?.tier===2?1.65:d?.tier===3?2.5:1));
+}
+function defenceHp162(b,m,reinforced){
+ return Math.round(defenceWallHp162(m)*DEFENCE_HP162[b]*(reinforced?1.25:1));
+}
+function defenceTrapStats162(m){
+ const tier=constructionMaterials816.get(m)?.tier||1;
+ return {damage:m===glassMat186?32:30+(tier-1)*5,uses:4+tier,stun:.45+(DEFENCE_EFFECT162[m]?.stun||0)};
+}
+function defenceRepairCost162(k){
+ const b=build[k],m=wallKinds[k], discount=defenceType162(b)?DEFENCE_EFFECT162[m]?.repair||0:0;
+ const amount=b===31?4:(buildingMaxHp(k)-(buildingHealth.get(k)??buildingMaxHp(k)))/30;
+ return Math.max(1,Math.ceil(amount*(1-discount)));
+}
+function enemyAttackInterval162(a,seconds){return a.status186?.trapPoison?.until>simTime?seconds/.8:seconds;}
+function applyDefenceTrapEffect162(a,m,stats){
+ const e=DEFENCE_EFFECT162[m];
+ if(!e?.burn&&!e?.poison||Math.random()>=(e.burn||e.poison))return;
+ a.status186??={};
+ const key=e.burn?'trapBurn':'trapPoison',duration=e.burn?6:15,dps=stats.damage*(e.burn?.12:.035);
+ const old=a.status186[key];
+ a.status186[key]={until:simTime+duration,dps:Math.max(old?.until>simTime?old.dps:0,dps)};
+}
+function defenceShotMaterial162(a,t){
+ let x=a.x,y=a.y,window=-1;
+ const tx=t.x,ty=t.y,dx=Math.abs(tx-x),dy=Math.abs(ty-y),sx=x<tx?1:-1,sy=y<ty?1:-1;
+ if(!Number.isInteger(x)||!Number.isInteger(y)||!Number.isInteger(tx)||!Number.isInteger(ty))return -2;
+ let err=dx-dy;
+ while(x!==tx||y!==ty){
+  const e=err*2;
+  if(e>-dy){err-=dy;x+=sx;}
+  if(e<dx){err+=dx;y+=sy;}
+  if(x===tx&&y===ty)break;
+  const k=idx(x,y),b=build[k];
+  if(b===2||b===36||((b===3||b===37)&&(doors.get(k)?.progress||0)<1))return -2;
+  if(b===38){
+   const [nx,ny]=DEFENCE_DIRECTIONS162[orientations[k]&3];
+   if((a.x-x)*nx+(a.y-y)*ny>=0||(tx-x)*nx+(ty-y)*ny<=0)return -2;
+   if(window===-1)window=wallKinds[k];
+  }
+ }
+ return window;
+}
+function defenceShotWeapon162(a,t,w){
+ const m=defenceShotMaterial162(a,t);
+ if(m===-2||m>=0&&w.range<=2.2)return null;
+ const d=DEFENCE_EFFECT162[m];
+ return d&&(d.range||d.hit||d.crit)?{...w,range:w.range+(d.range||0),hit:Math.min(1,(w.hit||.9)+(d.hit||0)),critical:(w.critical||0)+(d.crit||0)}:w;
+}
+
 function setUIValue8106(el,key,value){if(String(el[key])!==String(value))el[key]=value;}
 let startupReady=false;addEventListener('keydown',e=>{if(!startupReady&&e.target.id!=='loadingRetry'){e.preventDefault();e.stopImmediatePropagation()}},{capture:true});
 const TILE=32,W=200,H=160,CHUNK=16;const canvas=document.getElementById('c');let ctx=canvas.getContext('2d',{alpha:true});const DPR=Math.min(devicePixelRatio||1,2);function resize(){canvas.width=innerWidth*DPR;canvas.height=innerHeight*DPR;ctx.setTransform(DPR,0,0,DPR,0,0)}addEventListener('resize',resize);resize();
@@ -337,8 +400,8 @@ const MOVABLE_FURNITURE=new Set([4,5,6,7,8,9,10,11,12,13,14,15,20,21,22,23,24,25
 function relocationDestination(x,y){const k=idx(x,y),b=build[relocationSource];return k!==relocationSource&&!placementJob859(x,y)&&!build[k]&&(!resourceAt(x,y)||clearablePlant109(resourceAt(x,y)))&&ground[k]!==7&&(b!==13||torchMount(x,y,placementOrientation))}
 function selectRelocation(x,y){const k=idx(x,y);if(relocationSource===null&&build[k]===21)for(const j of [...jobs])if(j.type==='research'&&idx(j.x,j.y)===k)detachResearchJob(j);if(relocationSource===null&&build[k]===20)for(const j of [...jobs])if(j.type==='forge'&&idx(j.x,j.y)===k)cancelJob(j);if(relocationSource===null){if(!MOVABLE_FURNITURE.has(build[k])||placementJob859(x,y)){nico.state='再配置できる家具を選んでね';return}relocationSource=k;placementMaterial=wallKinds[k];placementColor=buildColors[k];placementOrientation=orientations[k];nico.state=buildName(build[k],wallKinds[k])+'の移動先を選んでね';return}if(!relocationDestination(x,y)){nico.state='ここには再配置できないよ';return}const fromK=relocationSource,j={id:nextJobId++,type:'relocate',fromK,toX:x,toY:y,x:fromK%W,y:Math.floor(fromK/W),buildType:build[fromK],material:wallKinds[fromK],color:buildColors[fromK],sourceOrientation:orientations[fromK],orientation:placementOrientation,phase:'pickup',progress:0,need:2,delivered:MATERIALS.map(()=>0)};jobs.push(j);relocationSource=null;wakeIdleWorkers();retryAt=0;nico.state='再配置を指定したよ'}
 function restoreRelocationHoly(kind,k,b){const cells=[],x=k%W,y=Math.floor(k/W);for(const cell of greeningCells89(x,y,b)){cells.push(cell);greenTargets.set(cell,(greenTargets.get(cell)||0)+1);if(greenProgress[cell]<1)greenChanging.add(cell)}holySources.set(kind+':'+k,{x,y,b,cells})}
-function restoreRelocatedFurniture(j,k,orientation){const p=j.payload;if(!p)return;build[k]=j.buildType;if(j.buildType===20&&k!==j.fromK)for(const item of equipmentStock)if(idx(item.x,item.y)===j.fromK){item.x=k%W;item.y=Math.floor(k/W)}if(k!==j.fromK)for(const r of residents)if(belongsWorld103(r,loadedMap103)&&r.assignedBedK===j.fromK)r.assignedBedK=k;wallKinds[k]=j.material;buildColors[k]=j.color;orientations[k]=orientation;if(j.buildType===31&&p.trap828!=null)ensureCampaign101().traps[k]=p.trap828;if(p.container)containers.set(k,p.container);if(p.station)stationState.set(k,p.station);if(p.chimney)chimneys.add(k);for(const kind of ['b','c']){if(p.paid[kind])paidMaterials.set(kind+':'+k,p.paid[kind]);if(p.holy[kind])restoreRelocationHoly(kind,k,kind==='c'?17:j.buildType)}if(j.buildType!==21)addColony(k%W,Math.floor(k/W));mark(k%W,Math.floor(k/W));smokeRevision++;shadowRevision++;delete j.payload}
-function finishRelocation(j){if(j.phase==='pickup'){const k=j.fromK;if(build[k]!==j.buildType){cancelJob(j);return}if(residents.some(r=>belongsWorld103(r,loadedMap103)&&(r.sleeping&&idx(r.x,r.y)===k||r.downed?.bedK===k||r.rescue?.bedK===k))){nico.state='家具を使い終わるのを待つ';return}j.payload={trap828:j.buildType===31?trapDurability828(k):null,container:containers.get(k),station:stationState.get(k),chimney:chimneys.has(k),paid:{},holy:{}};for(const kind of ['b','c']){j.payload.paid[kind]=paidMaterials.get(kind+':'+k);j.payload.holy[kind]=holySources.has(kind+':'+k);paidMaterials.delete(kind+':'+k);unregisterHoly(kind,k)}if(j.buildType===31)delete ensureCampaign101().traps[k];build[k]=0;containers.delete(k);stationState.delete(k);chimneys.delete(k);removeColony(j.x,j.y);mark(j.x,j.y);smokeRevision++;shadowRevision++;j.x=j.toX;j.y=j.toY;j.phase='place';j.progress=0;nico.job=null;nico.path=[];retryAt=0;nico.state='家具を移動中';return}if(build[idx(j.x,j.y)]||(resourceAt(j.x,j.y)&&!clearablePlant109(resourceAt(j.x,j.y)))||!clearBuildOccupants(j)){nico.state='移動先が空くのを待つ';return}clearPlant109(j.x,j.y);restoreRelocatedFurniture(j,idx(j.x,j.y),j.orientation);j.finished=true;jobs.splice(jobs.indexOf(j),1);nico.job=null;nico.path=[];if(nico.priorityJobId===j.id)delete nico.priorityJobId;retryAt=0;wakeIdleWorkers();nico.state='再配置できたよ'}
+function restoreRelocatedFurniture(j,k,orientation){const p=j.payload;if(!p)return;build[k]=j.buildType;if(j.buildType===20&&k!==j.fromK)for(const item of equipmentStock)if(idx(item.x,item.y)===j.fromK){item.x=k%W;item.y=Math.floor(k/W)}if(k!==j.fromK)for(const r of residents)if(belongsWorld103(r,loadedMap103)&&r.assignedBedK===j.fromK)r.assignedBedK=k;wallKinds[k]=j.material;buildColors[k]=j.color;orientations[k]=orientation;if(j.buildType===31&&p.trap828!=null)ensureCampaign101().traps[k]=p.trap828;if(DEFENCE_HP162[j.buildType]){if(Number.isFinite(p.health))buildingHealth.set(k,p.health);if(j.buildType===37)doors.set(k,p.door||{progress:0,hold:0});invalidateRoomTopology();}if(p.container)containers.set(k,p.container);if(p.station)stationState.set(k,p.station);if(p.chimney)chimneys.add(k);for(const kind of ['b','c']){if(p.paid[kind])paidMaterials.set(kind+':'+k,p.paid[kind]);if(p.holy[kind])restoreRelocationHoly(kind,k,kind==='c'?17:j.buildType)}if(j.buildType!==21)addColony(k%W,Math.floor(k/W));mark(k%W,Math.floor(k/W));smokeRevision++;shadowRevision++;delete j.payload}
+function finishRelocation(j){if(j.phase==='pickup'){const k=j.fromK;if(build[k]!==j.buildType){cancelJob(j);return}if(residents.some(r=>belongsWorld103(r,loadedMap103)&&(r.sleeping&&idx(r.x,r.y)===k||r.downed?.bedK===k||r.rescue?.bedK===k))){nico.state='家具を使い終わるのを待つ';return}j.payload={trap828:j.buildType===31?trapDurability828(k):null,container:containers.get(k),station:stationState.get(k),chimney:chimneys.has(k),paid:{},holy:{}};for(const kind of ['b','c']){j.payload.paid[kind]=paidMaterials.get(kind+':'+k);j.payload.holy[kind]=holySources.has(kind+':'+k);paidMaterials.delete(kind+':'+k);unregisterHoly(kind,k)}if(j.buildType===31)delete ensureCampaign101().traps[k];if(DEFENCE_HP162[j.buildType]){j.payload.health=buildingHealth.get(k);j.payload.door=doors.get(k);buildingHealth.delete(k);doors.delete(k);invalidateRoomTopology();}build[k]=0;containers.delete(k);stationState.delete(k);chimneys.delete(k);removeColony(j.x,j.y);mark(j.x,j.y);smokeRevision++;shadowRevision++;j.x=j.toX;j.y=j.toY;j.phase='place';j.progress=0;nico.job=null;nico.path=[];retryAt=0;nico.state='家具を移動中';return}if(build[idx(j.x,j.y)]||(resourceAt(j.x,j.y)&&!clearablePlant109(resourceAt(j.x,j.y)))||!clearBuildOccupants(j)){nico.state='移動先が空くのを待つ';return}clearPlant109(j.x,j.y);restoreRelocatedFurniture(j,idx(j.x,j.y),j.orientation);j.finished=true;jobs.splice(jobs.indexOf(j),1);nico.job=null;nico.path=[];if(nico.priorityJobId===j.id)delete nico.priorityJobId;retryAt=0;wakeIdleWorkers();nico.state='再配置できたよ'}
 function buildingsAtScreen(sx,sy){const p=screenToTile(sx,sy);if(!p)return [];const hits=[];const wx=(sx-mapCenterX())/cam.zoom+cam.x,wy=(sy-innerHeight/2)/cam.zoom+cam.y;for(let y=Math.min(H-1,p[1]+3);y>=Math.max(0,p[1]-1);y--)for(let x=Math.max(0,p[0]-2);x<=Math.min(W-1,p[0]+2);x++){const k=idx(x,y),b=build[k];if(b<2)continue;const a=b===2?{w:32,h:WALL_HEIGHT+32}:doorColourAt872(k,b,buildColors[k],directionalSprite(b,orientations[k]),wallKinds[k]);const pose=buildingPose825(x,y,b,orientations[k],wallKinds[k],a);if(wx>pose.x-a.w/2&&wx<pose.x+a.w/2&&wy>pose.y-a.h&&wy<pose.y)hits.push({k,x,y})}return hits}
 function buildingAtScreen(sx,sy){return buildingsAtScreen(sx,sy)[0]||null}
 function inspectMapObject(sx,sy){const p=screenToTile(sx,sy);if(!p)return;const[x,y]=p,a=animalAtScreen(sx,sy),r=resourceAtScreen(sx,sy)||resourceAt(x,y),rock=naturalWallAtScreen(sx,sy),hit=buildingAtScreen(sx,sy),k=hit?.k??idx(x,y),j=jobAt(x,y);inspectedObject=a?{kind:'animal',a}:j?{kind:'job',j}:hit&&!natural[hit.k]?{kind:'building',k:hit.k}:r?{kind:'resource',r}:rock?{kind:'rock',k:idx(rock.x,rock.y)}:build[k]?{kind:'building',k}:drops.some(d=>d.x===x&&d.y===y&&d.qty>0)?{kind:'items',x,y}:floors[k]?{kind:'floor',k}:null;refreshObjectInfo()}
@@ -430,7 +493,7 @@ const CONSTRUCTION_MATERIALS=[{name:'ゼルヴァ',item:1,palette:'stone'},{name
 const FURNITURE_MATERIAL_TYPES=new Set([4,5,6,7,8,9,10,12,18,20,22,23,24,25,26]);
 function buildMaterials(b){return [1,2,3,19].includes(b)||FURNITURE_MATERIAL_TYPES.has(b)?[1,0,2,3]:[1]}
 let palettesFor=(b,material=0)=>BUILD_PALETTES[(b<=3||b===19||FURNITURE_MATERIAL_TYPES.has(b))?CONSTRUCTION_MATERIALS[material??1].palette:'wood'];
-const buildName=(b,material=0)=>[1,2,3,19].includes(b)?CONSTRUCTION_MATERIALS[material].name+'の'+({1:'床',2:'壁',3:'両開き扉',19:'窓付き壁'}[b]):FURNITURE_MATERIAL_TYPES.has(b)?CONSTRUCTION_MATERIALS[material].name+'の'+(b===23&&[0,3,5,6,8,10,12,14,16,18].includes(material)?'石箱':BUILD_NAMES[b].replace('グラドの','')):BUILD_NAMES[b];
+const buildName=(b,material=0)=>defenceType162(b)?(material===19?'シルヴァ氷晶石':CONSTRUCTION_MATERIALS[material].name)+'の'+BUILD_NAMES[b]:[1,2,3,19].includes(b)?CONSTRUCTION_MATERIALS[material].name+'の'+({1:'床',2:'壁',3:'両開き扉',19:'窓付き壁'}[b]):FURNITURE_MATERIAL_TYPES.has(b)?CONSTRUCTION_MATERIALS[material].name+'の'+(b===23&&[0,3,5,6,8,10,12,14,16,18].includes(material)?'石箱':BUILD_NAMES[b].replace('グラドの','')):BUILD_NAMES[b];
 function jobRecipe(j){if(j.recipe)return j.recipe;const b=j.buildType,m=j.material??(b<=2?0:1);if([1,2,3,19].includes(b)||FURNITURE_MATERIAL_TYPES.has(b)){const recipe=MATERIALS.map(()=>0),quantity=({1:6,2:12,3:m===0||m===3?18:16,19:16}[b])??RECIPES[b].reduce((n,q)=>n+q,0);recipe[CONSTRUCTION_MATERIALS[m].item]=quantity;return recipe}return RECIPES[b]}
 // One atlas definition is shared by icons, ghosts, finished objects and shadows.
 // Stored bounds contain complete silhouettes with safe gutters; East mirrors West.
@@ -2067,7 +2130,7 @@ function syncBowOffhand90(r){r.equipment??={};if(weaponOf(r).ammo){if(r.equipmen
 const equipmentUIBefore90=refreshEquipmentUI;refreshEquipmentUI=function(){syncBowOffhand90(nico);equipmentUIBefore90();if(!weaponOf(nico).ammo)return;const off=document.querySelector('#equipmentChoices [data-slot881="off"]');if(off)renderAmmo897(nico,off);};
 function combatSay90(r,text){if(r.combatSpeech90?.text===text&&simTime<(r.combatSpeech90.untilSim||0))return;r.combatSpeech90={text,untilSim:simTime+5,untilReal:(frame.speechTime||performance.now())+4200};r.state=text}
 const speechBefore90=updateResidentSpeech;updateResidentSpeech=function(t,inGame){speechBefore90(t,inGame);const msg=nico.combatSpeech90;if(!msg||t>msg.untilReal||!inGame||nico.downed||nico.sleeping)return;const bubble=residentBubble(nico);textIfChanged168(bubble,msg.text);const x=mapCenterX()+(nico.rx+16-cam.x)*cam.zoom,y=innerHeight/2+(nico.ry-(nico.kind==='child'?12:24)-cam.y)*cam.zoom;setUIValue8106(bubble,'hidden',!(x>0&&x<innerWidth&&y>20&&y<innerHeight));if(bubble.style.left!==Math.max(95,Math.min(innerWidth-95,x))+'px')bubble.style.left=Math.max(95,Math.min(innerWidth-95,x))+'px';if(bubble.style.top!==y+'px')bubble.style.top=y+'px'};
-function attackRoute90(r,target,weapon){const points=[],range=weapon.range+.05,tx=target.rx??target.x*TILE,ty=target.ry??target.y*TILE,cx=Math.round(tx/TILE),cy=Math.round(ty/TILE);const radius=weapon.range<=2.2?1:Math.ceil(weapon.range);for(let dy=-radius;dy<=radius;dy++)for(let dx=-radius;dx<=radius;dx++){if(weapon.range<=2.2?Math.abs(dx)+Math.abs(dy)!==1:Math.hypot(dx,dy)>weapon.range-.1)continue;const x=cx+dx,y=cy+dy;if(!passable(x,y)||residentEndBlocked100(r,x,y))continue;if(Math.hypot(x*TILE-tx,y*TILE-ty)>range*TILE)continue;if(weapon.range>2.2&&!clearShot({...r,x,y},target))continue;points.push(idx(x,y))}if(!points.length)return null;const nav=navSearch(r.x,r.y,undefined,undefined,new Set(points),{combat839:true},true);let best=-1,cost=Infinity;for(const k of points)if(nav.dist[k]<cost){cost=nav.dist[k];best=k}if(best<0)return null;const tile=[best%W,Math.floor(best/W)],path=nav.path(best);if(!path.length&&Math.hypot(r.rx-tile[0]*TILE,r.ry-tile[1]*TILE)>.001&&(Math.hypot(r.rx-tx,r.ry-ty)>range*TILE||!clearShot(r,target)))path.push(tile);return{path,tile};}
+function attackRoute90(r,target,weapon){const points=[],range=weapon.range+.05,tx=target.rx??target.x*TILE,ty=target.ry??target.y*TILE,cx=Math.round(tx/TILE),cy=Math.round(ty/TILE);const radius=weapon.range<=2.2?1:Math.ceil(weapon.range+1);for(let dy=-radius;dy<=radius;dy++)for(let dx=-radius;dx<=radius;dx++){if(weapon.range<=2.2?Math.abs(dx)+Math.abs(dy)!==1:Math.hypot(dx,dy)>weapon.range+1)continue;const x=cx+dx,y=cy+dy;if(!passable(x,y)||residentEndBlocked100(r,x,y))continue;const distance=Math.hypot(x*TILE-tx,y*TILE-ty);const shot=weapon.range>2.2?defenceShotWeapon162({x,y},target,weapon):weapon;if(!shot||distance>(shot.range+.05)*TILE)continue;points.push(idx(x,y))}if(!points.length)return null;const nav=navSearch(r.x,r.y,undefined,undefined,new Set(points),{combat839:true},true);let best=-1,cost=Infinity;for(const k of points)if(nav.dist[k]<cost){cost=nav.dist[k];best=k}if(best<0)return null;const tile=[best%W,Math.floor(best/W)],path=nav.path(best);if(!path.length&&Math.hypot(r.rx-tile[0]*TILE,r.ry-tile[1]*TILE)>.001&&(Math.hypot(r.rx-tx,r.ry-ty)>range*TILE||!clearShot(r,target)))path.push(tile);return{path,tile};}
 stepHunt=function(dt){const j=nico.job;if(j?.type!=='hunt')return false;if(!canResidentWork(nico,'hunt')){combatSay90(nico,'狩猟がOFF、またはこの作業はできないよ');nico.job=null;return true}const a=j.kurupi?resourceAt(j.x,j.y):animals.find(a=>a.id===j.animalId);if(!a||j.kurupi&&a.kind!=='kurupi'||a.hp<=0){nico.job=null;nico.path=[];return true}a.hp??=20;a.rx??=a.x*TILE;a.ry??=a.y*TILE;j.x=a.x;j.y=a.y;const weapon=weaponOf(nico),distance=Math.hypot(a.rx-nico.rx,a.ry-nico.ry)/TILE;
  if(weapon.ammo&&!(nico.ammo>0)){if(orderAmmo(nico,j)){return true}combatSay90(nico,'矢がなくて撃てないよ。収納や備蓄に矢を補充してね');nico.path=[];return true}
  if(distance<=weapon.range&&clearShot(nico,a)){nico.path=[];nico.dir=Math.abs(a.rx-nico.rx)>Math.abs(a.ry-nico.ry)?a.rx<nico.rx?'W':'E':a.ry<nico.ry?'N':'S';a.threatUntil=simTime+6;const skill=weapon.range>2.2?'ranged':'melee';gainSkill(nico,'hunt',dt);gainSkill(nico,skill,dt);if(simTime>=(j.attackAt||0)){j.attackAt=simTime+Math.max(1.5,(weapon.interval||.8)*1.8/(workSpeed(nico,'hunt')*(1+((nico.skills[skill]?.level||1)-1)*.02)));nico.attackFx90={at:simTime,dx:a.rx-nico.rx,dy:a.ry-nico.ry,ranged:weapon.range>2.2};if(Math.random()<(weapon.hit||.9)){const damage=combatDamage(residentAttack(nico),j.kurupi?0:WILDLIFE[a.species].defense*(1-(weapon.pierce||0)));applyCombatDamage134(a,damage,'damage');a.damageFx90={at:simTime,damage,dx:a.rx-nico.rx,dy:a.ry-nico.ry};sound('combatHit96');}if(weapon.range>2.2)projectiles.push({x:nico.rx+21,y:nico.ry+10,tx:a.rx+16,ty:a.ry+16,at:simTime});sound('combatSwing96')}nico.state=(nico.drafted||a.hostile?'攻撃中 · ':'狩猟中 · ')+(j.kurupi?'クルピ':WILDLIFE[a.species].name);if(a.hp<=0){if(j.kurupi)killKurupi(a);else killAnimal(a)}return true}
@@ -2107,7 +2170,7 @@ NEXT_RULES.raidGrace=DAY_SECONDS*3;
 // Sight is checked before choosing destructible buildings; closed walls/doors block sight.
 function raidVisible92(a,r){return Math.hypot(r.rx-a.rx,r.ry-a.ry)<=24*TILE&&clearShot(a,r)}
 function raidAttackPower133(power){return power*0.5;}
-function raidStrike92(a,target){a.attackAt=simTime+3;a.dir=Math.abs(target.x-a.x)>Math.abs(target.y-a.y)?target.x<a.x?'W':'E':target.y<a.y?'N':'S';a.attackFx90={at:simTime,dx:(target.x-a.x)*TILE,dy:(target.y-a.y)*TILE};if(target.building!==undefined){const k=target.building,hp=(buildingHealth.get(k)??buildingMaxHp(k))-raidAttackPower133(12);buildingHealth.set(k,hp);if(hp<=0)destroyRaidBuilding(k);sound('combatHit96');a.state='建物を破壊中'}else{const old=target.hp;applyCombatDamage134(target,combatDamage(raidAttackPower133(WILDLIFE[a.species].attack+1),residentDefense(target)),'damage');combatInjury(target,a);if(old>target.hp)target.damageFx90={at:simTime,damage:old-target.hp,dx:(target.rx??target.x*TILE)-a.rx,dy:(target.ry??target.y*TILE)-a.ry};if(old>target.hp)sound('combatHit96');a.state='住民を攻撃中'}}
+function raidStrike92(a,target){a.attackAt=simTime+enemyAttackInterval162(a,3);a.dir=Math.abs(target.x-a.x)>Math.abs(target.y-a.y)?target.x<a.x?'W':'E':target.y<a.y?'N':'S';a.attackFx90={at:simTime,dx:(target.x-a.x)*TILE,dy:(target.y-a.y)*TILE};if(target.building!==undefined){const k=target.building,hp=(buildingHealth.get(k)??buildingMaxHp(k))-raidAttackPower133(12);buildingHealth.set(k,hp);if(hp<=0)destroyRaidBuilding(k);sound('combatHit96');a.state='建物を破壊中'}else{const old=target.hp;applyCombatDamage134(target,combatDamage(raidAttackPower133(WILDLIFE[a.species].attack+1),residentDefense(target)),'damage');combatInjury(target,a);if(old>target.hp)target.damageFx90={at:simTime,damage:old-target.hp,dx:(target.rx??target.x*TILE)-a.rx,dy:(target.ry??target.y*TILE)-a.ry};if(old>target.hp)sound('combatHit96');a.state='住民を攻撃中'}}
 stepRaids=function(dt){return stepRaidAI203(dt);};
 const applyBefore92=applyColonySnapshot;applyColonySnapshot=function(s){applyBefore92(s);if(nextRaidAt-simTime>DAY_SECONDS*5)nextRaidAt=simTime+raidInterval92();productionQuantities92.clear();refreshStation.orderKey=null;for(const a of animals){delete a.raidTarget92;delete a.raidTargetKey92;delete a.sightCheck92;a.raidRepath=0}};
 const prepareBefore92=prepareNewColony;prepareNewColony=function(seed){prepareBefore92(seed);nextRaidAt=raidInterval92();productionQuantities92.clear()};
@@ -2333,7 +2396,7 @@ function stepWildPursuit99(a,dt){if(a.hostile||!wildAggressive193(a))return fals
 const animalMotionBefore99=applyAnimalWalk96;applyAnimalWalk96=function(a,...args){if(a.unstackTarget100||a.chasePath99?.length){const target=a.target;a.target=a.unstackTarget100||a.chasePath99[0];try{return animalMotionBefore99(a,...args)}finally{a.target=target}}return animalMotionBefore99(a,...args)};
 
 
-function meleeReach99(a,target){if(!clearShot(a,target)||!raidWalkable(a.x,a.y))return false;return a.x===target.x||a.y===target.y||raidWalkable(target.x,a.y)&&raidWalkable(a.x,target.y)}
+function meleeReach99(a,target){if(defenceShotMaterial162(a,target)!==-1||!raidWalkable(a.x,a.y))return false;return a.x===target.x||a.y===target.y||raidWalkable(target.x,a.y)&&raidWalkable(a.x,target.y)}
 
 // v0.0.100: research categories, consistent interaction and occupied destinations.
 const furnitureResearch100=[
@@ -2436,7 +2499,7 @@ const EXTRA_RESEARCH101=[
 {id:'zeldFurniture101',name:'ゼルリオンの家具',prerequisites:[3],parents101:['livingFurniture100','zeldia'],need:210,effect:'ゼルリオン製の生活・保管家具を解放'},
 {id:'zeldWorkshops101',name:'ゼルリオンの作業設備',prerequisites:[3],parents101:['workbench100','zeldia'],need:240,effect:'ゼルリオン製の作業台・ひらめきの机などを解放'},
 {id:'preserving101',name:'食料の保存',prerequisites:[1],parents101:['cooking100','containers100'],need:180,effect:'食料庫と保存食を解放。季節に備えて食料を蓄える'},
-{id:'defence101',name:'拠点の防衛',prerequisites:[0],parents101:['stonework101','workbench100'],need:210,effect:'防衛罠を解放。壁と扉の最大耐久度が25％上がる'},
+{id:'defence101',name:'拠点の防衛',prerequisites:[0],parents101:['stonework101','workbench100'],need:210,effect:'防衛罠を解放。'},
 {id:'repair101',name:'建築物の修理',prerequisites:[1],parents101:['workbench100','defence101'],need:180,effect:'修理台を解放。資材を運んで建築物を補修する'},
 {id:'devotion101',name:'祈りと緑化',prerequisites:[2],parents101:['gradia','decor100'],need:240,effect:'祈りの祭壇を解放。住民の暮らしから神力を得る'},
 {id:'exploration101',name:'天使の遺跡調査',prerequisites:[0],parents101:['stonework101'],need:180,effect:'街の手帳から住民に遺跡の調査を命令できる'},
@@ -2467,7 +2530,7 @@ const spriteOriginal101=directionalSprite;directionalSprite=function(b,o,f=0){re
 const bakedOriginal101=bakedBuildingSprite;bakedBuildingSprite=function(b,c,a,m){return EXPANSION_RECTS101[b]?{...a,...EXPANSION_RECTS101[b],image:expansionAtlas101}:bakedOriginal101(b,c,a,m)};
 const passableOriginal101=passable;passable=function(x,y){if(x>=0&&y>=0&&x<W&&y<H&&build[idx(x,y)]===31)return ground[idx(x,y)]!==7&&allowed(x,y)&&(!resourceAt(x,y)||!!resourceAt(x,y).kind);return passableOriginal101(x,y)};
 const wildOriginal101=wildPassable;wildPassable=function(x,y,s){if(x>=0&&y>=0&&x<W&&y<H&&build[idx(x,y)]>=32)return false;return wildOriginal101(x,y,s)};
-const maxHpOriginal101=buildingMaxHp;buildingMaxHp=function(k){return Math.round(maxHpOriginal101(k)*(completedResearch103('fortification102')&&[2,3].includes(build[k])?1.25:1))};
+const maxHpOriginal101=buildingMaxHp;buildingMaxHp=function(k){return Math.round(maxHpOriginal101(k))};
 let campaign101={seed:null,sites:[],chapters:[],projects:[],traps:{},victory:false};
 function makeCampaign101(){return{trapVersion828:1,seed:WORLD_SEED,sites:[],chapters:[],projects:[],traps:{},victory:false}}
 function ensureCampaign101(){if(campaign101.seed!==WORLD_SEED)campaign101=makeCampaign101();return upgradeTrapDurability828(campaign101)}
@@ -2476,8 +2539,8 @@ function drawLandmark101(s){const a=EXPANSION_RECTS101.ruin;ctx.save();ctx.globa
 function queueProjectJob101(k,kind,ingredients,seconds,extra={}){if(jobAt(k%W,Math.floor(k/W)))return false;const recipe=MATERIALS.map(()=>0);for(const[t,q]of ingredients)recipe[t]=q;const j={id:nextJobId++,type:'craft',campaignTask101:kind,x:k%W,y:Math.floor(k/W),buildType:build[k],recipe,delivered:MATERIALS.map(()=>0),progress:0,need:seconds,...extra};jobs.push(j);wakeIdleWorkers();retryAt=0;return j}
 function orderExploration101(siteId,r=selectedResident){const s=ensureCampaign101().sites.find(s=>s.id===siteId);if(!s||s.visited||!researchComplete(researchDefinition('exploration101'))||!r||r.downed||r.hp<40||!canResidentWork(r,'craft')||!canResidentWork(r,'haul')||jobs.some(j=>j.siteId101===siteId))return false;return withResident(r,()=>{if(!adjacentWorkTile(s))return false;const ingredients=[[PRESERVED_FOOD101,2]],j=queueProjectJob101(idx(s.x,s.y),'explore',ingredients,HOUR90*2,{siteId101:siteId,assignedId:r.id});if(j)prioritiseJob(j);return j})}
 function queueRepair101(k){if(!build[k]||natural[k]||!researchComplete(researchDefinition('repair101'))||![...build].includes(34)||(buildingHealth.get(k)??buildingMaxHp(k))>=buildingMaxHp(k))return false;const item=CONSTRUCTION_MATERIALS[wallKinds[k]||1].item;return queueProjectJob101(k,'repair',[[item,Math.max(1,Math.ceil((buildingMaxHp(k)-(buildingHealth.get(k)||0))/30))]],HOUR90/3,{repairBuild101:build[k]})}
-function rearmTrap101(k){if(build[k]!==31||campaign101.traps[k]!==0)return false;return queueProjectJob101(k,'trap',[[0,4]],HOUR90/6)}
-const registerOriginal101=registerConstruction;registerConstruction=function(j,...args){registerOriginal101(j,...args);const k=idx(j.x,j.y);if(build[k]===32&&!containers.has(k))containers.set(k,[]);if(build[k]===31)ensureCampaign101().traps[k]=5;if(build[k]===33)rebuildHolyRanges96()};
+function rearmTrap101(k){if(build[k]!==31||campaign101.traps[k]!==0)return false;return queueProjectJob101(k,'trap',[[CONSTRUCTION_MATERIALS[wallKinds[k]??1].item,defenceRepairCost162(k)]],HOUR90/6)}
+const registerOriginal101=registerConstruction;registerConstruction=function(j,...args){registerOriginal101(j,...args);const k=idx(j.x,j.y);if(build[k]===32&&!containers.has(k))containers.set(k,[]);if(build[k]===31)ensureCampaign101().traps[k]=defenceTrapStats162(wallKinds[k]).uses;if(build[k]===33)rebuildHolyRanges96()};
 const finishCampaignOriginal101=finishJob;finishJob=function(j){if(!j.campaignTask101)return finishCampaignOriginal101(j);if(!j.recipe.every((q,t)=>j.delivered[t]>=q))return;const state=ensureCampaign101(),k=idx(j.x,j.y);if(j.campaignTask101==='repair'){if(build[k]!==j.repairBuild101){cancelJob(j);return}buildingHealth.set(k,buildingMaxHp(k));nico.state='建築物を修理したよ'}else if(j.campaignTask101==='trap'){if(build[k]!==31){cancelJob(j);return}state.traps[k]=5;nico.state='防衛罠を修理したよ'}else if(j.campaignTask101==='explore'){const s=state.sites.find(s=>s.id===j.siteId101);if(!s||s.visited){cancelJob(j);return}s.visited=true;for(const[t,q]of [[7,12],[8,12],[19,4]])placeLoot101(t,q,nico.x,nico.y);divinePower=Math.min(Math.max(divinePower,HOLY_RULES.maxPower-reservedPower162()),divinePower+120);discoverMaterial(7);discoverMaterial(8);nico.state='遺跡の調査を終えたよ';notifyColony(nico.name+'が遺跡の加工素材と記録を持ち帰れるようにしたよ。足元の物資を運搬してね。')}else if(j.campaignTask101==='reconstruct'){if(build[k]!==35||state.projects.includes(j.projectId101)){cancelJob(j);return}if(!projectReady101(PROJECTS101.find(d=>d.id===j.projectId101))||!reservePower840(j)){nico.state='再建に必要な神力・住民・暮らしの条件を待つ';j.progress=j.need;return}consumePower840(j,j.divineCost101,'天使街の再建');state.projects.push(j.projectId101);if(j.projectId101===3){state.victory=true;state.victoryAt=simTime;notifyColony('天使街再建達成！ この街の暮らしは、ここからも続いていくよ。')}else notifyColony('再建事業の第'+j.projectId101+'段階が完成したよ。')}j.delivered.fill(0);finishSpecialJob(j);journalKey101='';mark(j.x,j.y)};
 const animalsOriginal101=stepAnimals;stepAnimals=function(dt){animalsOriginal101(dt);const state=ensureCampaign101();for(const a of [...animals]){if(!(a.hostile||a.chaseTargetId99)||a.hp<=0||a.breach830||WILDLIFE[a.species].flying){delete a.trapContact828;continue;}const k=actorCell100(a);if(build[k]!==31){delete a.trapContact828;continue;}const contact=loadedMap103+':'+k;if(a.trapContact828===contact)continue;a.trapContact828=contact;const wear=trapDurability828(k,state);if(wear>0){state.traps[k]=wear-1;trapImpact827(a,k)}}};
 function roomReport101(x,y){const cells=roomCells(x,y);if(!cells)return null;let beds=0,tables=0,chairs=0,stations=0,medical=0,decor=0,floor=0,roof=0,dirty=0;for(const k of cells){const b=build[k];beds+=Number(isBedType816(b));tables+=Number(b===7);chairs+=Number(isSeat816(b));stations+=Number([20,21,30,34].includes(b));medical+=Number(b===27);decor+=Number([26,33].includes(b));floor+=Number(!!floors[k]);roof+=Number(!!roofs[k]);dirty+=dirt[k]}const size=cells.size,purpose=medical&&beds?'医務室':stations?'作業室':beds?'寝室':tables&&chairs?'食堂':decor?'憩いの間':'空き部屋',quality=Math.max(0,Math.min(100,Math.round(30+floor/size*20+roof/size*20+Math.min(15,decor*5)+(tables&&chairs?10:0)-dirty/size*.5)));return{cells,purpose,quality,cleanliness:100-dirty/size,roof:roof/size}}
@@ -2518,7 +2581,7 @@ function closeJournal101(){if(!journal101)return;paused=journal101.wasPaused;clo
 function openJournal101(mode='goals'){closeJournal101();journalMode101=mode;const overlay=document.createElement('div');overlay.className='personalOverlay101';overlay.setAttribute('role','dialog');overlay.setAttribute('aria-modal','true');overlay.setAttribute('aria-label','街の手帳');const card=document.createElement('div');card.className='personalCard101';card.style.width='min(760px,100%)';const head=document.createElement('div');head.className='personalHead101';const title=document.createElement('strong');title.textContent='街の手帳';const close=document.createElement('button');close.textContent='閉じる';close.onclick=closeJournal101;head.append(title,close);const tabs=document.createElement('div');tabs.className='personalHead101';tabs.style.flexWrap='wrap';for(const[id,label]of [['goals','目標と物語'],['rooms','部屋'],['explore','遺跡調査'],['projects','再建事業']]){const b=document.createElement('button');b.textContent=label;b.onclick=()=>{journalMode101=id;journalKey101='';renderJournal101()};tabs.append(b)}const body=document.createElement('div');body.className='personalBody101';card.append(head,tabs,body);overlay.append(card);document.body.append(overlay);journal101={overlay,body,wasPaused:paused};paused=true;keys.clear();journalKey101='';renderJournal101()}
 function renderJournal101(){if(!journal101)return;const state=ensureCampaign101(),body=journal101.body,key=JSON.stringify([journalMode101,state.chapters,state.projects,state.sites.map(s=>s.visited),jobs.map(j=>[j.id,Math.floor(j.progress/j.need*10)]),residents.map(r=>[r.id,r.downed,Math.floor(r.hp/10),Math.floor(r.fullness/10)]),RESEARCH_DEFINITIONS.filter(researchComplete).map(d=>d.id),Math.floor(divinePower),shadowRevision,sanitationRevision]);if(key===journalKey101)return;journalKey101=key;const scroll=body.scrollTop;body.replaceChildren();function block(title,text){const section=document.createElement('section');section.style.cssText='padding:12px 0;border-bottom:1px solid #ffffff22';const h=document.createElement('strong');h.textContent=title;const p=document.createElement('p');p.textContent=text;p.style.cssText='line-height:1.7;white-space:pre-line;margin:7px 0';section.append(h,p);body.append(section);return section}function button(host,text,action,disabled=false){const b=document.createElement('button');b.textContent=text;b.disabled=disabled;b.onclick=action;host.append(b);return b}const weather=weather101();block('季節と天候',['春','夏','秋','冬'][weather.season]+' · '+weather.label+' · '+outsideTemperature().toFixed(1)+'℃\n1季節7日。緑化していない苗床は冬に成長が遅くなり、雨の日はよく育つよ。食料は食料庫・屋根・保存食で備えよう。');if(journalMode101==='goals'){for(const d of CHAPTERS101){const seen=state.chapters.includes(d.id);block((seen?'✓ ':'○ ')+d.title,seen?d.text:d.id==='shelter'?'ベッドを作り、かがり火に炭を補給しよう。':d.id==='welcome'?'救助した仲間の食事と治療を支えよう。':d.id==='settlement'?'壁・扉で囲まれた床や地面に、屋根と家具を整えよう。研究を5件進めよう。':d.id==='divine'?'研究を進め、祈りの祭壇を建てよう。':d.id==='discovery'?'住民に遺跡を2か所調査してもらおう。':'素材別の研究をつなぎ、三段階の再建事業を完成させよう。')}}else if(journalMode101==='rooms'){const rooms=allRooms101();if(!rooms.length)block('まだ部屋がないよ','四方を壁・扉・窓付き壁で囲もう。床材・屋根・清潔さ・家具で居心地が上がるよ。');for(const r of rooms){const section=block(r.purpose+' · 居心地 '+r.quality+'/100',r.cells.size+'マス ／ 清潔さ '+Math.round(r.cleanliness)+'％ ／ 屋根 '+Math.round(r.roof*100)+'％\n居心地60以上は気分 +3。作業室は作業速度 +8％。85以上なら気分 +5。');button(section,'場所を見る',()=>{cam.x=(r.k%W)*TILE+16;cam.y=Math.floor(r.k/W)*TILE+16;closeJournal101()})}}else if(journalMode101==='explore'){for(const s of state.sites){const active=jobs.find(j=>j.siteId101===s.id);const section=block('遺跡 '+s.id+'（'+s.x+', '+s.y+'）',s.visited?'調査完了。加工素材は調査地点の付近に置かれるよ。':active?'調査・資材準備中 '+Math.floor(active.progress/active.need*100)+'％':'報酬：グラディア12、ゼルリオン12、イトハの葉4、神力120。');button(section,'場所を見る',()=>{focusJournalSite103(s)});button(section,(selectedResident?.name||'住民')+'を派遣',()=>{if(orderExploration101(s.id)){closeJournal101()}else notifyColony('動ける住民を選び、遺跡までの経路を確認してね。')},s.visited||!!active)}}else{const anchor=[...build].findIndex(b=>b===35);if(state.victory)block('再建達成！','天使街の暮らしは続けられるよ。住民の生活を整え、街を自由に広げてね。');for(const d of PROJECTS101){const done=state.projects.includes(d.id),active=jobs.find(j=>j.projectId101===d.id);const section=block((done?'✓ ':'○ ')+d.name,d.text+'\n資材：'+d.recipe.map(([t,q])=>MATERIALS[t].name+' '+q).join(' ／ ')+'\n完成時に神力 '+d.divine+'を消費。作業時間 '+(d.seconds/HOUR90)+'時間。'+(active?'\n準備・作業中 '+Math.floor(active.progress/active.need*100)+'％':''));button(section,done?'完成済み':active?'進行中':'着工する',()=>{if(queueRestoration101(d.id,anchor))closeJournal101()},done||!!active||anchor<0||!projectReady101(d))}block('建築物の修理','建築担当がHP80％以下の建物を自動で修理するよ。手動指示もできるよ。修理には建材を運び込む必要があるよ。')}body.scrollTop=scroll}
 const journalButton101=document.createElement('button');journalButton101.textContent='街の手帳';journalButton101.title='目標・部屋・遺跡調査・再建事業';journalButton101.onclick=()=>openJournal101();document.getElementById('workTab')?.after(journalButton101);if(!journalButton101.parentElement)document.getElementById('bar').append(journalButton101);
-const stationOriginal101=refreshStation;refreshStation=function(){const k=selectedStation;if(k===null||![31,33,34,35].includes(build[k]))return stationOriginal101();const b=build[k],panel=document.getElementById('stationPanel');panel.classList.add('show','workbench');document.getElementById('stationTitle').textContent=BUILD_NAMES[b];document.getElementById('stationInfo').textContent=b===31?(trapDurability828(k)===0?'壊れた防衛罠 · 耐久 0 / 5。グラド4で修理するまで作動しないよ。':'耐久 '+trapDurability828(k)+' / 5 · 敵が踏むたび1減少 · ダメージ30。住民は通れるよ。'):b===33?'元気で食事と気分が整った住民から神力を得るよ。周囲4マスを緑化する。':b===34?'傷んだ建築物を選んで修理を予約しよう。':'三段階の再建事業で天使街へつなぐ。';const host=document.getElementById('stationOrders'),key=[k,b,campaign101.traps[k],campaign101.projects,jobs.map(j=>j.id)].join(':');if(refreshStation.orderKey===key)return;refreshStation.orderKey=key;host.replaceChildren();const button=document.createElement('button');button.textContent=b===31?'壊れた防衛罠を修理する':'街の手帳を開く';button.disabled=b===31&&campaign101.traps[k]!==0;button.onclick=()=>{if(b===31)rearmTrap101(k);else openJournal101(b===35?'projects':'goals')};host.append(button);stationFooter99.hidden=true};
+const stationOriginal101=refreshStation;refreshStation=function(){const k=selectedStation;if(k===null||![31,33,34,35].includes(build[k]))return stationOriginal101();const b=build[k],panel=document.getElementById('stationPanel');panel.classList.add('show','workbench');document.getElementById('stationTitle').textContent=BUILD_NAMES[b];document.getElementById('stationInfo').textContent=b===31?defenceSummary162(b,wallKinds[k],orientations[k],k).split('\n').slice(1).join(' · '):b===33?'元気で食事と気分が整った住民から神力を得るよ。周囲4マスを緑化する。':b===34?'傷んだ建築物を選んで修理を予約しよう。':'三段階の再建事業で天使街へつなぐ。';const host=document.getElementById('stationOrders'),key=[k,b,campaign101.traps[k],campaign101.projects,jobs.map(j=>j.id)].join(':');if(refreshStation.orderKey===key)return;refreshStation.orderKey=key;host.replaceChildren();const button=document.createElement('button');button.textContent=b===31?'壊れた防衛罠を修理する':'街の手帳を開く';button.disabled=b===31&&campaign101.traps[k]!==0;button.onclick=()=>{if(b===31)rearmTrap101(k);else openJournal101(b===35?'projects':'goals')};host.append(button);stationFooter99.hidden=true};
 const actionsOriginal101=showResidentActions;showResidentActions=function(){actionsOriginal101();const k=actionTarget?.k;if(k===undefined||!build[k]||natural[k])return;const host=document.getElementById('residentActionButtons');if((buildingHealth.get(k)??buildingMaxHp(k))<buildingMaxHp(k)){const button=document.createElement('button');button.textContent='建築物を修理する';button.disabled=!selectedResident||!canManualWork838(selectedResident,'build');button.onclick=()=>{const j=queueRepair101(k,true);if(j)withResident(selectedResident,()=>prioritiseJob(j))};host.append(button)}};
 const effectsOriginal101=drawPostEffects;drawPostEffects=function(t){effectsOriginal101(t);drawWeather829(t);if(ensureCampaign101().victory&&simTime-campaign101.victoryAt<12){const k=[...build].findIndex(b=>b===35);if(k>=0){ctx.save();ctx.globalCompositeOperation='screen';ctx.strokeStyle='#d6ffb6';ctx.globalAlpha=Math.max(0,1-(simTime-campaign101.victoryAt)/12);ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(k%W*TILE+16,Math.floor(k/W)*TILE+16,24+(simTime-campaign101.victoryAt)*8,10+(simTime-campaign101.victoryAt)*4,0,0,Math.PI*2);ctx.stroke();ctx.restore()}}};
 const snapshotJournalOriginal101=colonySnapshot;colonySnapshot=function(){const s=snapshotJournalOriginal101();if(residentEditor101)s.paused=residentEditor101.wasPaused;if(journal101)s.paused=journal101.wasPaused;return s};
@@ -2527,7 +2590,7 @@ refreshBuildMenu();refreshResearchTree.key=null;
 
 const validationWorldOriginal101=validateRuntimeState;validateRuntimeState=function(s){validationWorldOriginal101(s);const bad=()=>{throw Error('拡張機能の保存データが壊れているよ。')};for(const r of [s.nico,...s.residents||[]]){if(r.customAppearance101&&!validAppearance101(r.customAppearance101))bad();if(r.tastes101&&(!validTastes862(r.tastes101)))bad();if(r.workSettings&&Object.values(r.workSettings).some(v=>!Number.isInteger(v)||v<0||v>4))bad()}
 for(const d of [...s.drops,...s.containers.flatMap(([k,c])=>c),...[s.nico,...s.residents||[]].map(r=>r.carry).filter(Boolean)])if(d.foodAge101!==undefined&&!validNumber(d.foodAge101,0,DAY_SECONDS*100))bad();
-const c=s.campaign101;if(c){if(c.seed!==s.seed||!Array.isArray(c.sites)||c.sites.length>4||c.sites.some(p=>!Number.isInteger(p.id)||p.id<1||p.id>4||!Number.isInteger(p.x)||!Number.isInteger(p.y)||!validNumber(p.x,0,W-1)||!validNumber(p.y,0,H-1)||typeof p.visited!=='boolean')||new Set(c.sites.map(p=>p.id)).size!==c.sites.length||!Array.isArray(c.projects)||c.projects.some(p=>![1,2,3].includes(p))||new Set(c.projects).size!==c.projects.length||c.projects.includes(3)&&(!c.projects.includes(1)||!c.projects.includes(2))||c.projects.includes(2)&&!c.projects.includes(1)||!Array.isArray(c.chapters)||c.chapters.some(id=>!CHAPTERS101.some(d=>d.id===id))||typeof c.victory!=='boolean'||c.victory!==c.projects.includes(3)||!c.traps||typeof c.traps!=='object'||Object.entries(c.traps).some(([k,v])=>!Number.isInteger(+k)||!validNumber(+k,0,W*H-1)||(!Number.isInteger(v)||v<0||v>(c.trapVersion828===1?5:1))))bad();if(c.victoryAt!==undefined&&!validNumber(c.victoryAt,0,1e12))bad()}
+const c=s.campaign101;if(c){if(c.seed!==s.seed||!Array.isArray(c.sites)||c.sites.length>4||c.sites.some(p=>!Number.isInteger(p.id)||p.id<1||p.id>4||!Number.isInteger(p.x)||!Number.isInteger(p.y)||!validNumber(p.x,0,W-1)||!validNumber(p.y,0,H-1)||typeof p.visited!=='boolean')||new Set(c.sites.map(p=>p.id)).size!==c.sites.length||!Array.isArray(c.projects)||c.projects.some(p=>![1,2,3].includes(p))||new Set(c.projects).size!==c.projects.length||c.projects.includes(3)&&(!c.projects.includes(1)||!c.projects.includes(2))||c.projects.includes(2)&&!c.projects.includes(1)||!Array.isArray(c.chapters)||c.chapters.some(id=>!CHAPTERS101.some(d=>d.id===id))||typeof c.victory!=='boolean'||c.victory!==c.projects.includes(3)||!c.traps||typeof c.traps!=='object'||Object.entries(c.traps).some(([k,v])=>!Number.isInteger(+k)||!validNumber(+k,0,W*H-1)||(!Number.isInteger(v)||v<0||v>(c.trapVersion828===1?7:1))))bad();if(c.victoryAt!==undefined&&!validNumber(c.victoryAt,0,1e12))bad()}
 for(const j of s.jobs)if(j.campaignTask101){if(!['repair','trap','explore','reconstruct','caravan','chapter189','final193'].includes(j.campaignTask101)||!Array.isArray(j.recipe)||j.recipe.length!==MATERIALS.length||j.recipe.some(v=>!Number.isInteger(v)||v<0||v>1000))bad();if(j.campaignTask101==='reconstruct'){const d=PROJECTS101.find(d=>d.id===j.projectId101);if(!d||j.divineCost101!==d.divine||j.need!==d.seconds||j.recipe.some((q,t)=>q!==(d.recipe.find(v=>v[0]===t)?.[1]||0)))bad()}else if(j.campaignTask101==='explore'&&(!c?.sites.some(p=>p.id===j.siteId101)||j.recipe.some(Boolean)&&j.recipe.some((q,t)=>q!==(t===PRESERVED_FOOD101?2:0))))bad()}
 return s};
 addEventListener('keydown',e=>{if(e.key==='Escape'){if(residentEditor101){e.preventDefault();closeResidentEditor101()}else if(journal101){e.preventDefault();closeJournal101()}}});
@@ -2548,12 +2611,12 @@ const RANGED_OFFSET102=WILDLIFE.length;
 WILDLIFE.push({name:'弓持ちの悪魔',hp:55,attack:10,defense:2,speed:28,w:28,h:34,range102:7,interval102:3.2,count:0,yield:0,by:1,byQty:0,flying:false,raidOnly:true,demonId:'ranger102',meat:17,leather:15,habitat:'遠方の荒野',role:'射程7マスの弓兵。壁で射線を遮って近づこう。'},{name:'火球の悪魔',hp:45,attack:14,defense:1,speed:25,w:28,h:35,range102:5,interval102:4.2,count:0,yield:0,by:1,byQty:0,flying:false,raidOnly:true,demonId:'mage102',meat:17,leather:15,habitat:'失われた天使街',role:'射程5マスの術師。攻撃の間は長いが一撃が重い。'});
 function enemyRange102(a,target){return target.building!==undefined?1.65:WILDLIFE[a.species].range102||1.65}
 function enemyReach102(a,target){return WILDLIFE[a.species].range102||WILDLIFE[a.species].flying?clearShot(a,target):meleeReach99(a,target)}
-const strikeOriginal102=raidStrike92;raidStrike92=function(a,target){strikeOriginal102(a,target);const d=WILDLIFE[a.species];if(d.range102&&target.building===undefined){a.attackAt=simTime+d.interval102;a.attackFx90.ranged=true;projectiles.push({x:a.rx+16,y:a.ry+10,tx:target.rx+16,ty:target.ry+16,at:simTime,enemy102:true});a.state='遠距離攻撃中 · '+target.name}};
+const strikeOriginal102=raidStrike92;raidStrike92=function(a,target){strikeOriginal102(a,target);const d=WILDLIFE[a.species];if(d.range102&&target.building===undefined){a.attackAt=simTime+enemyAttackInterval162(a,d.interval102);a.attackFx90.ranged=true;projectiles.push({x:a.rx+16,y:a.ry+10,tx:target.rx+16,ty:target.ry+16,at:simTime,enemy102:true});a.state='遠距離攻撃中 · '+target.name}};
 const startRaidOriginal102=startRaid;startRaid=function(){const before=nextAnimalId,ok=startRaidOriginal102();if(!ok)return ok;if(raidSequence>=2&&raidSequence%2===0){const a=animals.filter(a=>a.id>=before).at(-1);if(a){a.species=RANGED_OFFSET102+(raidSequence>=4?worldHash(raidSequence,WORLD_SEED,1022)%2:0);a.hp=WILDLIFE[a.species].hp;a.enemyHpScale205=1;a.raidKind='demon';a.state='遠距離部隊・襲撃';document.getElementById('raidAlertTitle').textContent=[...new Set(animals.filter(a=>a.hostile).map(a=>WILDLIFE[a.species].name))].join('・')+'が襲撃にやってきた！'}}return ok};
-clearShot=function(a,t){let x=a.x,y=a.y,tx=t.x,ty=t.y,dx=Math.abs(tx-x),dy=Math.abs(ty-y),sx=x<tx?1:-1,sy=y<ty?1:-1,err=dx-dy;while(x!==tx||y!==ty){const e=err*2;if(e>-dy){err-=dy;x+=sx}if(e<dx){err+=dx;y+=sy}if(x===tx&&y===ty)return true;const k=idx(x,y),b=build[k];if(b===2||b===36||b===3&&(doors.get(k)?.progress||0)<1||b===37&&!(doors.get(k)?.progress>=1))return false;if(b===38&&(Math.abs(x-a.x)+Math.abs(y-a.y)>1||a.species!==undefined))return false}return true};
+clearShot=function(a,t){return defenceShotMaterial162(a,t)!==-2;};
 function fireResident102(r,a,dt){const d=weaponOf(r),range=d.range||1.65;if(Math.hypot(r.rx-a.rx,r.ry-a.ry)/TILE>range||!clearShot(r,a)||range<=2.2&&!meleeReach99(r,a)||d.ammo&&!(r.ammo>0)||!canResidentWork(r,'hunt'))return false;r.dir=Math.abs(a.rx-r.rx)>Math.abs(a.ry-r.ry)?a.rx<r.rx?'W':'E':a.ry<r.ry?'N':'S';r.moving=false;r.state='自動迎撃 · '+WILDLIFE[a.species].name;gainSkill(r,range>2.2?'ranged':'melee',dt);if(simTime>=(r.nextAttack102||0)){r.nextAttack102=simTime+Math.max(1.8,(d.interval||.8)*1.8/workSpeed(r,'hunt'));r.attackFx90={at:simTime,dx:a.rx-r.rx,dy:a.ry-r.ry,ranged:range>2.2};a.threatUntil=simTime+6;if(Math.random()<(d.hit||.9)){const damage=combatDamage(residentAttack(r),WILDLIFE[a.species].defense*(1-(d.pierce||0)));applyCombatDamage134(a,damage,'damage');a.damageFx90={at:simTime,damage,dx:a.rx-r.rx,dy:a.ry-r.ry};sound('combatHit96')}if(range>2.2)projectiles.push({x:r.rx+16,y:r.ry+10,tx:a.rx+16,ty:a.ry+16,at:simTime});sound('combatSwing96');if(a.hp<=0)killAnimal(a)}return true}
 const huntOriginal102=stepHunt;stepHunt=function(dt){const j=nico.job;if(j?.type==='hunt')j.attackAt=Math.max(j.attackAt||0,nico.nextAttack102||0);const result=huntOriginal102(dt);if(j?.type==='hunt')nico.nextAttack102=Math.max(nico.nextAttack102||0,j.attackAt||0);return result};
-const draftOriginal102=stepDraft85;stepDraft85=function(dt){if(nico.away102)return;if(nico.job?.type==='hunt'||nico.job?.type==='ammoPickup')return draftOriginal102(dt);const range=weaponOf(nico).range||1.65,targets=animals.filter(a=>a.hp>0&&!a.dead&&(a.hostile||a.chaseTargetId99)&&Math.hypot(a.rx-nico.rx,a.ry-nico.ry)<=range*TILE&&clearShot(nico,a)).sort((a,b)=>Math.hypot(a.rx-nico.rx,a.ry-nico.ry)-Math.hypot(b.rx-nico.rx,b.ry-nico.ry));if(targets.length&&weaponOf(nico).ammo&&!(nico.ammo>0)){const a=targets[0];if(orderAmmo(nico,{type:'hunt',animalId:a.id,x:a.x,y:a.y,progress:0,need:4,auto102:true}))return;nico.state='弓の矢が足りないよ';}for(const a of targets)if(fireResident102(nico,a,dt)){nico.sleep=Math.max(0,nico.sleep-dt*50/DAY_SECONDS);return}draftOriginal102(dt);if(nico.guardPost102&&!nico.directMove&&!nico.path.length&&(nico.x!==nico.guardPost102.x||nico.y!==nico.guardPost102.y)){nico.path=reachablePath(nico.guardPost102.x,nico.guardPost102.y)||[];nico.state='守備位置へ移動'}};
+const draftOriginal102=stepDraft85;stepDraft85=function(dt){if(nico.away102)return;if(nico.job?.type==='hunt'||nico.job?.type==='ammoPickup')return draftOriginal102(dt);const range=weaponOf(nico).range||1.65,targets=animals.filter(a=>a.hp>0&&!a.dead&&(a.hostile||a.chaseTargetId99)&&Math.hypot(a.rx-nico.rx,a.ry-nico.ry)<=(defenceShotWeapon162(nico,a,weaponOf(nico))?.range??range)*TILE&&clearShot(nico,a)).sort((a,b)=>Math.hypot(a.rx-nico.rx,a.ry-nico.ry)-Math.hypot(b.rx-nico.rx,b.ry-nico.ry));if(targets.length&&weaponOf(nico).ammo&&!(nico.ammo>0)){const a=targets[0];if(orderAmmo(nico,{type:'hunt',animalId:a.id,x:a.x,y:a.y,progress:0,need:4,auto102:true}))return;nico.state='弓の矢が足りないよ';}for(const a of targets)if(fireResident102(nico,a,dt)){nico.sleep=Math.max(0,nico.sleep-dt*50/DAY_SECONDS);return}draftOriginal102(dt);if(nico.guardPost102&&!nico.directMove&&!nico.path.length&&(nico.x!==nico.guardPost102.x||nico.y!==nico.guardPost102.y)){nico.path=reachablePath(nico.guardPost102.x,nico.guardPost102.y)||[];nico.state='守備位置へ移動'}};
 function assignGuard102(r,x,y){if(!r||r.away102||r.downed||!withResident(r,()=>passable(x,y)))return false;r.guardPost102={x,y};r.drafted=true;r.job=null;r.path=withResident(r,()=>reachablePath(x,y))||[];r.directMove=false;r.state='守備位置へ移動';return true}
 const actionsCombatOriginal102=showResidentActions;showResidentActions=function(){actionsCombatOriginal102();const host=document.getElementById('residentActionButtons');if(nico.away102){host.replaceChildren();const text=document.createElement('div');text.textContent='遠征中。遠征の手帳で帰還を指示できるよ。';host.append(text);return}if(nico.guardPost102){const b=document.createElement('button');b.textContent='守備位置を解除';b.onclick=()=>{delete nico.guardPost102;clearActionTarget()};host.append(b)}};
 const prioritiseOriginal102=prioritiseJob;prioritiseJob=function(j){if(nico.away102)return;return prioritiseOriginal102(j)};
@@ -2688,8 +2751,8 @@ for(const image of [hairAddAtlas102,hairMaleAtlas102,outfitAtlas102,accessoryAtl
 const animalSpriteOriginal102=animalSprite;animalSprite=function(a){if(a.species>=RANGED_OFFSET102){const row=a.species-RANGED_OFFSET102,dir={S:0,N:1,W:2,E:3}[a.dir]??0,xs=[[101,3,308,441],[532,4,308,440],[966,0,266,444],[1389,4,257,440]],ys=[[47,440,332,441],[509,440,347,440],[943,440,337,438],[1379,440,324,438]],q=(row===0?xs:ys)[dir],d=WILDLIFE[a.species],scale=Math.min(d.w/q[2],d.h/q[3]);return{sx:q[0],sy:q[1],sw:q[2],sh:q[3],w:q[2]*scale,h:q[3]*scale,flip:false}}return animalSpriteOriginal102(a)};
 const animalSourceOriginal102=animalSource;animalSource=function(a){return a.species>=RANGED_OFFSET102?{image:foeAtlas102,sprite:animalSprite(a)}:animalSourceOriginal102(a)};
 const remainsOriginal102=drawEnemyRemains95;drawEnemyRemains95=function(a){if(a.species<RANGED_OFFSET102)return remainsOriginal102(a);if(a.carrierId96!==undefined)return;const b=a.sprite;ctx.save();ctx.translate(a.rx+16,a.ry+16);ctx.rotate(a.angle);drawOutlinedSprite(foeAtlas102,b.sx,b.sy,b.sw,b.sh,-b.w/2,-b.h/2,b.w,b.h,animalVisibility);ctx.restore()};
-for(const[b,name,tool,recipe]of [[36,'木の防衛柵','palisade102',[[0,8]]],[37,'防衛門','defenceGate102',[[0,18],[1,6]]],[38,'射撃窓の壁','firingWall102',[[1,20],[0,4]]]]){BUILD_NAMES[b]=name;BUILD_TOOLS[b]=tool;RECIPES[b]=MATERIALS.map(()=>0);for(const[t,q]of recipe)RECIPES[b][t]=q;furnitureUnlock100.set(b,'fortification102');BUILD_GROUPS.push([b,name,[[b,name]]])}
-RESEARCH_DEFINITIONS.push({id:'fortification102',recipe:'fortification102',alwaysVisible90:true,name:'守備位置と防衛施設',prerequisites:[1],parents101:['defence101'],need:HOUR90*6,effect:'木の防衛柵・防衛門・射撃窓の壁を解放。窓の内側に隣接した住民だけが射撃できる'});
+for(const[b,name,tool,recipe]of [[36,'防衛柵','palisade102',[[0,8]]],[37,'防衛門','defenceGate102',[[0,18],[1,6]]],[38,'射撃窓の壁','firingWall102',[[1,20],[0,4]]]]){BUILD_NAMES[b]=name;BUILD_TOOLS[b]=tool;RECIPES[b]=MATERIALS.map(()=>0);for(const[t,q]of recipe)RECIPES[b][t]=q;furnitureUnlock100.set(b,'fortification102');BUILD_GROUPS.push([b,name,[[b,name]]])}
+RESEARCH_DEFINITIONS.push({id:'fortification102',recipe:'fortification102',alwaysVisible90:true,name:'守備位置と防衛施設',prerequisites:[1],parents101:['defence101'],need:HOUR90*6,effect:'防衛柵・防衛門・射撃窓の壁を解放。窓の内側から外側へ射撃できる'});
 const directionsOriginal102=directionalSprite;directionalSprite=function(b,o=0,...args){if(b>=36&&b<=38){const q=DEFENCE_RECTS102[b-36][o%4],h=b===38?20:24,w=o%2?q[2]/q[3]*h:32;return{sx:q[0],sy:q[1],sw:q[2],sh:q[3],w,h,flip:false,direction:o,image:defenceAtlas102}}return directionsOriginal102(b,o,...args)};
 const bakedOriginal102=bakedBuildingSprite;bakedBuildingSprite=function(b,c,a,m){if(b>=36&&b<=38)return {...a,image:defenceAtlas102};return bakedOriginal102(b,c,a,m)};
 const passableOriginal102=passable;passable=function(x,y){if(x>=0&&y>=0&&x<W&&y<H){const b=build[idx(x,y)];if(b===36||b===38)return false;if(b===37)return ground[idx(x,y)]!==7&&allowed(x,y)&&(!resourceAt(x,y)||!!resourceAt(x,y).kind)}return passableOriginal102(x,y)};
@@ -2721,7 +2784,7 @@ researchDefinition('exploration101').name='遠征路の調査';researchDefinitio
 researchDefinition('stonework101').effect='ゼルヴァのかまど・煙突・具だくさん料理を解放';
 researchDefinition('cooking100').effect='各種の焼き料理を解放';
 researchDefinition('workbench100').effect='グラドの装備作業台・棍棒・盾・弓・木の矢を解放';
-researchDefinition('defence101').effect='防衛罠・ゼルヴァの槍・投石ひもを解放。壁と扉の最大耐久度が25％上がる';
+researchDefinition('defence101').effect='防衛罠・ゼルヴァの槍・投石ひもを解放。';
 for(const [prefix,material]of [['grad','グラディア'],['zeld','ゼルリオン']])researchDefinition(prefix+'Workshops101').effect=material+'製の装備作業台を解放';
 function completedResearch103(id){const d=researchDefinition(id);return !!d&&researchComplete(d)}
 
@@ -8083,7 +8146,7 @@ const KNOWLEDGE184 = [{
   },{
     "id": "fortification102",
     "name": "防衛建築の補強",
-    "unlocks": "壁・扉の最大耐久度を25％高めるよ。防衛柵・防衛門・射撃窓の壁は、それぞれ別の知識で学べるよ。",
+    "unlocks": "防衛柵・防衛門・射撃窓の壁の最大HP＋25％。",
     "researchPoints": 4,
     "wisdomLevel": 3,
     "prerequisites": [],
@@ -8097,7 +8160,7 @@ const KNOWLEDGE184 = [{
     ]
   },{
     "id": "build185:36:1",
-    "name": "木の防衛柵",
+    "name": "防衛柵",
     "category": "戦闘",
     "subcategory": "防衛設備",
     "wisdomLevel": 3,
@@ -8106,7 +8169,7 @@ const KNOWLEDGE184 = [{
     "revealAny": [
       0
     ],
-    "unlocks": "「木の防衛柵」を建築できるよ。色違いもこの知識で選べるよ。",
+    "unlocks": "「防衛柵」を建築できるよ。色違いもこの知識で選べるよ。",
     "buildType": 36,
     "material": 1,
     "revealAll": [
@@ -8429,7 +8492,7 @@ function knowledgeKnown184(d){if(!d)return false;if(knowledgeOwned184.has(d.id))
 researchVisible=knowledgeKnown184;
 researchUnlocks89=d=>d?[d.unlocks]:[];
 function knowledgeReason184(d){if(!d||!knowledgeKnown184(d))return'まだ見ぬ素材から思いつく知識だよ。';if(knowledgeOwned184.has(d.id))return'この知識は身についているよ。';if(knowledge184.level<d.wisdomLevel)return'英知Lv '+d.wisdomLevel+'で学べるよ。';const parent=d.prerequisites.find(id=>!knowledgeOwned184.has(id));if(parent)return(knowledgeKnown184(knowledgeById184.get(parent))?knowledgeById184.get(parent).name:'未発見の前提知識')+'を先に学ぼう。';if(knowledge184.points<d.researchPoints)return'研究ポイントがあと'+(d.researchPoints-knowledge184.points)+'P必要だよ。';return'学べる知識だよ。';}
-function acquireKnowledge184(id){const d=knowledgeById184.get(id);if(!d||!knowledgeKnown184(d)||knowledgeOwned184.has(id)||knowledge184.level<d.wisdomLevel||!researchParentsMet101(d)||knowledge184.points<d.researchPoints)return false;knowledge184.points-=d.researchPoints;knowledge184.acquired.push(id);syncKnowledge184();refreshBuildMenu();if(selectedStation!==null&&NURSERY90[build[selectedStation]]&&document.getElementById('stationPanel').classList.contains('show'))refreshStation();invalidateSpecialRooms166();queueKnowledgeNotice119(d.name+'の知識を得た！',[d.unlocks],'research119');celebrateKnowledge184(d.name,'知識を得た！',false);refreshKnowledgeView184();return true;}
+function acquireKnowledge184(id){const d=knowledgeById184.get(id);if(!d||!knowledgeKnown184(d)||knowledgeOwned184.has(id)||knowledge184.level<d.wisdomLevel||!researchParentsMet101(d)||knowledge184.points<d.researchPoints)return false;knowledge184.points-=d.researchPoints;knowledge184.acquired.push(id);syncKnowledge184();if(id==='fortification102')applyNewDefenceResearch162();refreshBuildMenu();if(selectedStation!==null&&NURSERY90[build[selectedStation]]&&document.getElementById('stationPanel').classList.contains('show'))refreshStation();invalidateSpecialRooms166();queueKnowledgeNotice119(d.name+'の知識を得た！',[d.unlocks],'research119');celebrateKnowledge184(d.name,'知識を得た！',false);refreshKnowledgeView184();return true;}
 function wisdomCost184(level=knowledge184.level){const fixed=[50,100,180,300,450,650,900,1200,1600];if(level<=fixed.length)return fixed[level-1];const n=level-fixed.length;return Math.ceil((1600+450*n+75*n*n)/50)*50;}
 function availableWisdom184(){return Math.max(0,divinePower);}
 function investWisdom184(){const need=Math.max(0,wisdomCost184()-knowledge184.invested),available=availableWisdom184(),pay=Math.min(available,need);if(pay<=1e-9)return false;divinePower-=pay;knowledge184.invested+=pay;energyRecord111(-pay,'英知Lvへの神力');if(knowledge184.invested+1e-7>=wisdomCost184()){knowledge184.level++;knowledge184.invested=0;celebrateKnowledge184('英知Lv '+knowledge184.level,'新たな知識への扉が開いたよ',true);}invalidateKnowledge184();refreshKnowledgeView184();return true;}
@@ -8463,7 +8526,7 @@ advanceWork=function(r,j,dt){if(j.type!=='research'){if(j.type==='repair184'&&!c
 // Repairs use construction skill/priority, existing transport, original material quantity and duration.
 const skillBeforeKnowledge184=skillForJob;skillForJob=type=>type==='repair184'?'build':skillBeforeKnowledge184(type);
 const supplyBeforeKnowledge184=needsSupply138;needsSupply138=j=>j.type==='repair184'?jobRecipe(j).some((q,t)=>q>(j.delivered?.[t]||0)):supplyBeforeKnowledge184(j);
-queueRepair101=function(k,manual=false){if(!Number.isInteger(k)||!build[k]||natural[k]||!(buildingHealth.get(k)<buildingMaxHp(k)))return false;let j=jobs.find(j=>idx(j.x,j.y)===k);if(j){if(j.type!=='repair184')return false;if(manual){j.priority=1;j.userOrdered=true;}return j;}const material=wallKinds[k]??1,item=CONSTRUCTION_MATERIALS[material]?.item;if(item===undefined)return false;const recipe=MATERIALS.map(()=>0);recipe[item]=Math.max(1,Math.ceil((buildingMaxHp(k)-buildingHealth.get(k))/30));j={id:nextJobId++,type:'repair184',repair184:true,x:k%W,y:Math.floor(k/W),buildType:build[k],repairBuild101:build[k],material,recipe,delivered:MATERIALS.map(()=>0),progress:0,need:HOUR90/3,priority:manual?1:0,userOrdered:manual};jobs.push(j);wakeIdleWorkers();return j;};
+queueRepair101=function(k,manual=false){if(!Number.isInteger(k)||!build[k]||natural[k]||!(buildingHealth.get(k)<buildingMaxHp(k)))return false;let j=jobs.find(j=>idx(j.x,j.y)===k);if(j){if(j.type!=='repair184')return false;if(manual){j.priority=1;j.userOrdered=true;}return j;}const material=wallKinds[k]??1,item=CONSTRUCTION_MATERIALS[material]?.item;if(item===undefined)return false;const recipe=MATERIALS.map(()=>0);recipe[item]=Math.max(1,defenceRepairCost162(k));j={id:nextJobId++,type:'repair184',repair184:true,x:k%W,y:Math.floor(k/W),buildType:build[k],repairBuild101:build[k],material,recipe,delivered:MATERIALS.map(()=>0),progress:0,need:HOUR90/3,priority:manual?1:0,userOrdered:manual};jobs.push(j);wakeIdleWorkers();return j;};
 function queueAutoRepairs184(){const last=repairTaskAt184.get(loadedMap103)??-Infinity;if(simTime>=last&&simTime-last<2)return;repairTaskAt184.set(loadedMap103,simTime);for(const[k,hp]of buildingHealth)if(k!==relocationSource&&build[k]&&!natural[k]&&!fires157.has(k)&&hp>0&&hp<=buildingMaxHp(k)*.8)queueRepair101(k);for(const j of [...jobs])if(j.type==='repair184'&&build[idx(j.x,j.y)]!==j.repairBuild101)cancelJob(j);}
 const finishBeforeKnowledge184=finishJob;finishJob=function(j){if(j.type==='repair184'){const k=idx(j.x,j.y);if(build[k]!==j.repairBuild101||natural[k])return cancelJob(j);if(!j.recipe.every((q,t)=>j.delivered[t]>=q)){nico.job=null;return;}buildingHealth.set(k,buildingMaxHp(k));j.delivered.fill(0);finishSpecialJob(j);mark(j.x,j.y);nico.state='建築物を修理したよ';return;}const type=j.type,result=finishBeforeKnowledge184(j);if(j.finished&&['build','remove','relocate'].includes(type)){deskCache184.delete(loadedMap103);altarCache184.delete(loadedMap103);knowledgeTaskAt184.delete(loadedMap103);}return result;};
 const cancelBeforeKnowledge184=cancelJob;cancelJob=function(j){if(j?.type==='research'){detachResearchJob(j);return;}return cancelBeforeKnowledge184(j);};
@@ -8766,7 +8829,8 @@ orderAmmo=function(r,resume=null){if(r.downed||r.hp<=0||!weaponOf(r).ammo)return
 autoRestockArrows161=function(r){if(r.downed||r.away102||r.hp<=0||r.sleep<=30||r.fullness<=NEEDS.eatThreshold||r.sleeping||r.sleepJourney||r.drafted||r.job||r.carry||r.care||r.rescue||r.treatment||manualOrderActive()||!weaponOf(r).ammo||!canResidentWork(r,'ammoPickup'))return false;normalizeAmmo186(r);if((r.ammo||0)<=5)r.ammoRestock161=true;if(!r.ammoRestock161||r.ammo>=30){delete r.ammoRestock161;return false;}if(simTime<(r.nextAmmoRestock161||0))return false;r.nextAmmoRestock161=simTime+4;return withDecisionRoutes(()=>orderAmmo(r));};
 const finishAmmoBefore186=finishJob;finishJob=function(j){const type=j.type==='ammoPickup'?j.ammoType186??j.material:null;const result=finishAmmoBefore186(j);if(type!==null&&j.finished)nico.ammoType186=type;return result;};
 stepHunt=function(dt){const r=nico,j=r.job;if(j?.type!=='hunt')return false;if(!canResidentWork(r,'hunt')){r.job=null;r.path=[];return true;}if(r.stunnedUntil186>simTime){r.state='よろめいている';return true;}const a=j.kurupi?resourceAt(j.x,j.y):animals.find(a=>a.id===j.animalId);if(!a||j.kurupi&&a.kind!=='kurupi'||a.hp<=0){r.job=null;r.path=[];return true;}a.hp??=20;a.rx??=a.x*TILE;a.ry??=a.y*TILE;j.x=a.x;j.y=a.y;const w=weaponOf(r),distance=Math.hypot(a.rx-r.rx,a.ry-r.ry)/TILE;normalizeAmmo186(r,w);if(w.ammo&&!(r.ammo>0)){if(orderAmmo(r,j))return true;combatSay90(r,'使える'+((w.ammoType186||23)===bullet186?'弾丸':'矢')+'がないよ。装備作業台で作ろう。');r.path=[];return true;}
- if(distance<=w.range+.05&&clearShot(r,a)){r.path=[];r.dir=Math.abs(a.rx-r.rx)>Math.abs(a.ry-r.ry)?a.rx<r.rx?'W':'E':a.ry<r.ry?'N':'S';a.threatUntil=simTime+6;const skill=w.range>2.2?'ranged':'melee';gainSkill(r,skill,dt);if(simTime>=(j.attackAt||0)){j.attackAt=simTime+attackInterval186(r,w);const ammo=r.ammoType186;r.attackFx90={at:simTime,dx:a.rx-r.rx,dy:a.ry-r.ry,ranged:w.range>2.2};if(Math.random()<(w.hit||.9)){const hit=hitDamage186(r,a,w);applyCombatDamage134(a,hit.damage,'damage');a.damageFx90={at:simTime,damage:hit.damage,dx:a.rx-r.rx,dy:a.ry-r.ry};if(!j.kurupi)applyHitEffects186(r,a,w,hit.damage,ammo);sound('combatHit96');}if(w.range>2.2)projectiles.push({x:r.rx+21,y:r.ry+10,tx:a.rx+16,ty:a.ry+16,at:simTime});sound('combatSwing96');}r.state=(r.drafted||a.hostile?'攻撃中 · ':'狩猟中 · ')+(j.kurupi?'クルピ':WILDLIFE[a.species].name);if(a.hp<=0){if(j.kurupi)killKurupi(a);else killAnimal(a);}return true;}
+ const shot=defenceShotWeapon162(r,a,w);
+ if(shot&&distance<=shot.range+.05){r.path=[];r.dir=Math.abs(a.rx-r.rx)>Math.abs(a.ry-r.ry)?a.rx<r.rx?'W':'E':a.ry<r.ry?'N':'S';a.threatUntil=simTime+6;const skill=w.range>2.2?'ranged':'melee';gainSkill(r,skill,dt);if(simTime>=(j.attackAt||0)){j.attackAt=simTime+attackInterval186(r,w);const ammo=r.ammoType186;r.attackFx90={at:simTime,dx:a.rx-r.rx,dy:a.ry-r.ry,ranged:w.range>2.2};if(Math.random()<(shot.hit||.9)){const hit=hitDamage186(r,a,shot);applyCombatDamage134(a,hit.damage,'damage');a.damageFx90={at:simTime,damage:hit.damage,dx:a.rx-r.rx,dy:a.ry-r.ry};if(!j.kurupi)applyHitEffects186(r,a,w,hit.damage,ammo);sound('combatHit96');}if(w.range>2.2)projectiles.push({x:r.rx+21,y:r.ry+10,tx:a.rx+16,ty:a.ry+16,at:simTime});sound('combatSwing96');}r.state=(r.drafted||a.hostile?'攻撃中 · ':'狩猟中 · ')+(j.kurupi?'クルピ':WILDLIFE[a.species].name);if(a.hp<=0){if(j.kurupi)killKurupi(a);else killAnimal(a);}return true;}
  if(simTime>=(j.repathAt||0)){j.repathAt=simTime+.8;const route=attackRoute90(r,a,w);if(route)r.path=route.path;else{r.path=[];combatSay90(r,'対象への道や射線を確かめてね。');}}return !r.path.length;};
 // Status damage is updated once per simulated map, including hidden maps.
 const mapHealthBefore186=tickWeatherFire157;tickWeatherFire157=function(dt){for(const a of [...animals,...residents]){if(!a.status186)continue;for(const[k,s]of Object.entries(a.status186)){const elapsed=Math.max(0,Math.min(dt,s.until-(simTime-dt)));if(elapsed>0)applyDamage193(a,elapsed*s.dps,'damage');if(s.until<=simTime)delete a.status186[k];}if(a.hp<=0&&animals.includes(a))killAnimal(a);}return mapHealthBefore186(dt);};
@@ -8800,7 +8864,7 @@ const drawGearBefore186=drawEquipmentGround90;drawEquipmentGround90=function(ite
 const drawHeldBefore186=drawHeldWeapon;drawHeldWeapon=function(r){const w=weaponOf(r),a=V75_SPRITES[w.asset];if(!a?.sheet186)return drawHeldBefore186(r);if(!r.drafted&&r.job?.type!=='hunt')return;ctx.save();const x=r.rx+(r.dir==='W'?6:25),y=r.ry+12;ctx.translate(x,y);if(r.dir==='W')ctx.scale(-1,1);const art=sprite186(a.sheet186,a.cell186,a.color186),scale=27/art.sh,width=art.sw*scale;paintSprite186(ctx,art,-width/2,-14,width,art.sh*scale);ctx.restore();};
 paintBiomeGround173=function(g,cx,cy){const b=currentBiome173(),a=sprite186('ground',{waste:0,volcano:1,snow:2,marsh:3}[b.id]??0);if(!a.image.naturalWidth)return;const key='ground186:'+b.id;let pattern=biomePatterns173.get(key);if(!pattern){pattern=mirroredMaterial186(g,a);biomePatterns173.set(key,pattern);}const path=new Path2D();for(let ly=0;ly<CHUNK;ly++)for(let lx=0;lx<CHUNK;lx++){const x=cx*CHUNK+lx,y=cy*CHUNK+ly;if(x<W&&y<H&&ground[idx(x,y)]<6)path.rect(lx*TILE,ly*TILE,TILE,TILE);}g.save();g.clip(path);pattern.setTransform(new DOMMatrix().translate(-cx*CHUNK*TILE,-cy*CHUNK*TILE));g.fillStyle=pattern;g.fillRect(0,0,CHUNK*TILE,CHUNK*TILE);g.restore();};
 const growthBefore186=cropGrowthFactor101;cropGrowthFactor101=function(k){let rate=growthBefore186(k);const room=roomCells(k%W,Math.floor(k/W));if(room&&roofs[k]&&[...room].some(t=>build[t]===53))rate*=1.25;return rate;};
-const hpBefore186=buildingMaxHp;buildingMaxHp=function(k){const d=coreByMat186.get(wallKinds[k]);if(!d||d.m<=5)return hpBefore186(k);const base=build[k]===2?160:isBedType816(build[k])?100:80,ratio=(d.kind==='ore'?1.8:1)*(d.tier===2?1.65:d.tier===3?2.5:1);return Math.round(base*ratio*(completedResearch103('fortification102')&&[2,3].includes(build[k])?1.25:1));};
+const hpBefore186=buildingMaxHp;buildingMaxHp=function(k){const d=coreByMat186.get(wallKinds[k]);if(!d||d.m<=5)return hpBefore186(k);const base=build[k]===2?160:isBedType816(build[k])?100:80,ratio=(d.kind==='ore'?1.8:1)*(d.tier===2?1.65:d.tier===3?2.5:1);return Math.round(base*ratio);};
 const refreshAssetsBefore186=refreshColonyAssets;refreshColonyAssets=async function(){await refreshAssetsBefore186();await Promise.all(['materials','equipment','armor','nature','textures','facilities','ground'].map(k=>new Promise((resolve,reject)=>{const im=sheet186(k);if(im.complete&&im.naturalWidth)return resolve();im.addEventListener('load',resolve,{once:true});im.addEventListener('error',()=>reject(Error('追加画像を読み込めないよ：Resources/'+sheetSpec186[k].file)),{once:true});})));stockNodes168.clear();knowledgeUIKey184='';};
 const knowledgeIconBefore186=iconKnowledge184;iconKnowledge184=function(d,size=42){if(d?.buildType===1||d?.buildType===2){const c=document.createElement('canvas');c.width=c.height=48;c.style.width=c.style.height=size+'px';c.setAttribute('aria-hidden','true');if(!knowledgeKnown184(d))return knowledgeIconBefore186(d,size);paintBuildSurfaceThumbnail126(c.getContext('2d'),d.buildType,d.material,0);return c;}return knowledgeIconBefore186(d,size);};
 const productionUIBefore186=refreshProduction92;refreshProduction92=function(k){productionUIBefore186(k);for(const card of document.querySelectorAll('[data-recipe92]')){const id=card.dataset.recipe92,e=EQUIPMENT[id];if(!e||card.querySelector('.equipmentStats186'))continue;const p=elementKnowledge184('p','equipmentStats186',e.slot==='body'?'防御率 '+Math.round((e.defenseRate186||0)*100)+'％ ／ 体感温度 '+(e.temperature186||0)+'℃':e.damageMin186!==undefined?'攻撃 '+e.damageMin186.toFixed(1)+'〜'+e.damageMax186.toFixed(1)+' ／ 間隔 '+e.interval.toFixed(2)+'秒 ／ 射程 '+e.range:'');card.append(p);}};
@@ -9084,9 +9148,9 @@ const raidSpawnBefore193=startRaid;startRaid=function(){const before=nextAnimalI
 const regionEnemyBefore193=regionResources173;regionResources173=function(cell){const result=regionEnemyBefore193(cell);if(site189(cell.id)){const pool=newEnemyIds193.filter(id=>WILDLIFE[id].chapter193===3);for(const [i,a]of animals.filter(a=>a.hostile).entries()){a.species=pool[i%pool.length];a.hp=WILDLIFE[a.species].hp;a.enemyHpScale205=1;}installRuinGuards193(cell,3);}return result;};
 function autoTargetAllowed193(r,a){if(!belongsWorld103(r,loadedMap103)||r.sleep<=0||r.fullness<=20||r.downed)return false;const anchor=r.guardPost102||r.combatAnchor193;if(anchor&&Math.hypot(a.x-anchor.x,a.y-anchor.y)>10)return false;return true;}
 const huntLeashBefore193=stepHunt;stepHunt=function(dt){const r=nico,j=r.job;if(j?.auto193){r.combatAnchor193??={x:r.x,y:r.y};const a=animals.find(a=>a.id===j.animalId);if(!a||!autoTargetAllowed193(r,a)){r.job=null;r.path=[];return false;}}else if(j?.type!=='hunt')delete r.combatAnchor193;return huntLeashBefore193(dt);};
-fireResident102=function(r,a,dt){const w=weaponOf(r),range=w.range||1.65;if(a.hp<=0||Math.hypot(r.rx-a.rx,r.ry-a.ry)>range*TILE||!clearShot(r,a)||range<=2.2&&!meleeReach99(r,a)||!canResidentWork(r,'hunt'))return false;normalizeAmmo186(r,w);if(w.ammo&&!(r.ammo>0))return false;r.moving=false;r.dir=Math.abs(a.rx-r.rx)>Math.abs(a.ry-r.ry)?a.rx<r.rx?'W':'E':a.ry<r.ry?'N':'S';gainSkill(r,range>2.2?'ranged':'melee',dt);if(simTime>=(r.nextAttack102||0)){r.nextAttack102=simTime+attackInterval186(r,w);const hit=hitDamage186(r,a,w);if(Math.random()<(w.hit||.9)){applyCombatDamage134(a,hit.damage,'damage');applyHitEffects186(r,a,w,hit.damage,r.ammoType186);a.damageFx90={at:simTime,damage:hit.damage,dx:a.rx-r.rx,dy:a.ry-r.ry};}r.attackFx90={at:simTime,dx:a.rx-r.rx,dy:a.ry-r.ry,ranged:range>2.2};if(range>2.2)projectiles.push({x:r.rx+16,y:r.ry+10,tx:a.rx+16,ty:a.ry+16,at:simTime});sound('combatSwing96');if(a.hp<=0)killAnimal(a);}r.state='迎撃中 · '+WILDLIFE[a.species].name;return true;};
+fireResident102=function(r,a,dt){const w=defenceShotWeapon162(r,a,weaponOf(r));if(!w)return false;const range=w.range||1.65;if(a.hp<=0||Math.hypot(r.rx-a.rx,r.ry-a.ry)>range*TILE||range<=2.2&&!meleeReach99(r,a)||!canResidentWork(r,'hunt'))return false;normalizeAmmo186(r,w);if(w.ammo&&!(r.ammo>0))return false;r.moving=false;r.dir=Math.abs(a.rx-r.rx)>Math.abs(a.ry-r.ry)?a.rx<r.rx?'W':'E':a.ry<r.ry?'N':'S';gainSkill(r,range>2.2?'ranged':'melee',dt);if(simTime>=(r.nextAttack102||0)){r.nextAttack102=simTime+attackInterval186(r,w);const hit=hitDamage186(r,a,w);if(Math.random()<(w.hit||.9)){applyCombatDamage134(a,hit.damage,'damage');applyHitEffects186(r,a,w,hit.damage,r.ammoType186);a.damageFx90={at:simTime,damage:hit.damage,dx:a.rx-r.rx,dy:a.ry-r.ry};}r.attackFx90={at:simTime,dx:a.rx-r.rx,dy:a.ry-r.ry,ranged:range>2.2};if(range>2.2)projectiles.push({x:r.rx+16,y:r.ry+10,tx:a.rx+16,ty:a.ry+16,at:simTime});sound('combatSwing96');if(a.hp<=0)killAnimal(a);}r.state='迎撃中 · '+WILDLIFE[a.species].name;return true;};
 const visibleEnemyBefore193=raidVisible92;raidVisible92=function(a,r){const d=WILDLIFE[a.species];if(!d?.enemy193)return visibleEnemyBefore193(a,r);return Math.hypot(a.rx-r.rx,a.ry-r.ry)<=d.sight193*TILE&&clearShot(a,r);};
-const strikeEnemyBefore193=raidStrike92;raidStrike92=function(a,target){const d=WILDLIFE[a.species];if(!d?.enemy193)return strikeEnemyBefore193(a,target);const special=d.enemy193.special;a.attackAt=simTime+d.interval193;a.attackFx90={at:simTime,dx:(target.x-a.x)*TILE,dy:(target.y-a.y)*TILE,ranged:!!d.range102};if(target.building!==undefined){const k=target.building,hp=(buildingHealth.get(k)??buildingMaxHp(k))-raidAttackPower133(d.attack)*(special==='siege'?2:1);buildingHealth.set(k,hp);if(hp<=0)destroyRaidBuilding(k);}else{const damage=combatDamage(raidAttackPower133(d.attack),residentDefense(target));applyCombatDamage134(target,damage,'combat');combatInjury(target,a);target.damageFx90={at:simTime,damage,dx:target.rx-a.rx,dy:target.ry-a.ry};if(special==='poison'||special==='spore'){target.status186??={};target.status186.poison={until:simTime+6,dps:.5};}if(special==='burn'&&worldHash(a.id,Math.floor(simTime),194)%4===0){target.status186??={};target.status186.burn={until:simTime+4,dps:.5};}if(special==='stun')applyStun186(target,.4);if(d.range102)projectiles.push({x:a.rx+16,y:a.ry+10,tx:target.rx+16,ty:target.ry+16,at:simTime,enemy102:true});}sound('combatHit96');};
+const strikeEnemyBefore193=raidStrike92;raidStrike92=function(a,target){const d=WILDLIFE[a.species];if(!d?.enemy193)return strikeEnemyBefore193(a,target);const special=d.enemy193.special;a.attackAt=simTime+enemyAttackInterval162(a,d.interval193);a.attackFx90={at:simTime,dx:(target.x-a.x)*TILE,dy:(target.y-a.y)*TILE,ranged:!!d.range102};if(target.building!==undefined){const k=target.building,hp=(buildingHealth.get(k)??buildingMaxHp(k))-raidAttackPower133(d.attack)*(special==='siege'?2*(1-(DEFENCE_HP162[build[k]]?(DEFENCE_EFFECT162[wallKinds[k]]?.siege||0):0)):1);buildingHealth.set(k,hp);if(hp<=0)destroyRaidBuilding(k);}else{const damage=combatDamage(raidAttackPower133(d.attack),residentDefense(target));applyCombatDamage134(target,damage,'combat');combatInjury(target,a);target.damageFx90={at:simTime,damage,dx:target.rx-a.rx,dy:target.ry-a.ry};if(special==='poison'||special==='spore'){target.status186??={};target.status186.poison={until:simTime+6,dps:.5};}if(special==='burn'&&worldHash(a.id,Math.floor(simTime),194)%4===0){target.status186??={};target.status186.burn={until:simTime+4,dps:.5};}if(special==='stun')applyStun186(target,.4);if(d.range102)projectiles.push({x:a.rx+16,y:a.ry+10,tx:target.rx+16,ty:target.ry+16,at:simTime,enemy102:true});}sound('combatHit96');};
 // Effects are transient, scoped to a map, and never written into saved game state.
 const butcherEffects193=[];
 const butcherStepBefore193=stepButcherJob96;stepButcherJob96=function(j,dt){const a=enemyRemains95.find(a=>a.id===j.remainsId96),process=j.phase96==='process'&&Math.abs(nico.x-j.x)+Math.abs(nico.y-j.y)===1;if(process&&simTime>=(j.nextFx193||0)){j.nextFx193=simTime+.4;butcherEffects193.push({map:loadedMap103,x:j.x,y:j.y,at:simTime,kind:'stab'});}const yields=a?remainsYield96(a):[],out=butcherStepBefore193(j,dt);if(j.finished&&a){butcherEffects193.push({map:loadedMap103,x:j.x,y:j.y,at:simTime,kind:'loot',text:yields.map(([t,q])=>MATERIALS[t].name+' +'+q).join(' / ')});sound('loot193');if(!j.lootShown845){j.lootShown845=true;showButcherLoot845(yields,WILDLIFE[a.species].name);}}while(butcherEffects193.length>32)butcherEffects193.shift();return out;};
@@ -11038,19 +11102,19 @@ wallRenderCache.clear();wallStripCache.clear();shadowRevision++;invalidateColony
 
 
 const trapImpacts827=[];
-function trapImpact827(a,k){const damage=30;applyDamage193(a,damage,'damage');a.hitUntil=simTime+.3;a.damageFx90={at:simTime,damage,dx:0,dy:0,trap827:true};applyStun186(a,.45);a.attackAt=Math.max(a.attackAt||0,simTime+2);trapImpacts827.push({map:loadedMap103,x:(a.rx??a.x*TILE)+16,y:(a.ry??a.y*TILE)+12,damage,at:performance.now()});if(trapImpacts827.length>64)trapImpacts827.shift();sound('combatHit96');if(a.hp<=0)killAnimal(a);mark(k%W,Math.floor(k/W));}
+function trapImpact827(a,k){const material=wallKinds[k],stats=defenceTrapStats162(material),damage=stats.damage;applyDamage193(a,damage,'damage');if(a.hp>0)applyDefenceTrapEffect162(a,material,stats);a.hitUntil=simTime+.3;a.damageFx90={at:simTime,damage,dx:0,dy:0,trap827:true};applyStun186(a,stats.stun);a.attackAt=Math.max(a.attackAt||0,simTime+2);trapImpacts827.push({map:loadedMap103,x:(a.rx??a.x*TILE)+16,y:(a.ry??a.y*TILE)+12,damage,at:performance.now()});if(trapImpacts827.length>64)trapImpacts827.shift();sound('combatHit96');if(a.hp<=0)killAnimal(a);mark(k%W,Math.floor(k/W));}
 function drawTrapImpacts827(){const now=performance.now();for(let i=trapImpacts827.length-1;i>=0;i--)if(now-trapImpacts827[i].at>=DAMAGE_POPUP_MS134)trapImpacts827.splice(i,1);for(const f of trapImpacts827){if(f.map!==loadedMap103)continue;const age=Math.max(0,(now-f.at)/DAMAGE_POPUP_MS134);ctx.save();try{if(age<.26){const t=age/.26;ctx.globalAlpha*=1-t;ctx.strokeStyle='#fff1bd';ctx.lineWidth=1.6;for(let i=0;i<6;i++){const a=i*Math.PI/3;ctx.beginPath();ctx.moveTo(f.x+Math.cos(a)*(3+t*5),f.y+Math.sin(a)*(3+t*5));ctx.lineTo(f.x+Math.cos(a)*(7+t*9),f.y+Math.sin(a)*(7+t*9));ctx.stroke();}}}finally{ctx.restore();}ctx.save();try{ctx.globalAlpha*=Math.min(1,(1-age)/.4);ctx.font='bold 12px system-ui';ctx.textAlign='center';ctx.lineWidth=2.5;ctx.lineJoin='round';ctx.strokeStyle='#51233b';ctx.fillStyle='#ffe1af';if(hudHidden156)continue;const y=f.y-22-18*(1-Math.pow(1-age,2)),text='−'+Math.round(f.damage);ctx.strokeText(text,f.x,y);ctx.fillText(text,f.x,y);}finally{ctx.restore();}}}
 
 
 // v0.8.38: shared persistent trap wear, worker-driven knowledge, weather and fire.
 function upgradeTrapDurability828(s){s.traps??={};if(s.trapVersion828!==1){for(const k of Object.keys(s.traps))s.traps[k]=s.traps[k]>0?5:0;s.trapVersion828=1;}return s;}
-function trapDurability828(k,s=ensureCampaign101()){return Math.max(0,Math.min(5,Math.floor(s.traps[k]??5)));}
+function trapDurability828(k,s=ensureCampaign101()){return Math.max(0,Math.min(defenceTrapStats162(wallKinds[k]).uses,Math.floor(s.traps[k]??defenceTrapStats162(wallKinds[k]).uses)));}
 const brokenTrap828=furnitureImage816('defense-trap-broken-v0828.webp');
 function brokenTrapSprite828(){return{image:brokenTrap828,sx:0,sy:0,sw:461,sh:251,w:32,h:32*251/461,direction:0,orientation200:0,flip:false,flipY174:false,broken828:true};}
 const trapRepair829=queueRepair101;
 queueRepair101=function(k,...args){return build[k]===31&&trapDurability828(k)===0?rearmTrap101(k):trapRepair829(k,...args);};
 const finishTrap829=finishJob;
-finishJob=function(j){const trap=build[idx(j.x,j.y)]===31,result=finishTrap829(j);if(trap&&j.finished&&(j.campaignTask101==='trap'||j.type==='repair184'||j.campaignTask101==='repair')){ensureCampaign101().traps[idx(j.x,j.y)]=5;mark(j.x,j.y);}return result;};
+finishJob=function(j){const trap=build[idx(j.x,j.y)]===31,result=finishTrap829(j);if(trap&&j.finished&&build[idx(j.x,j.y)]===31&&(j.campaignTask101==='trap'||j.type==='repair184'||j.campaignTask101==='repair')){ensureCampaign101().traps[idx(j.x,j.y)]=defenceTrapStats162(wallKinds[idx(j.x,j.y)]).uses;mark(j.x,j.y);}return result;};
 const trapInfo829=refreshObjectInfo;
 refreshObjectInfo=function(){trapInfo829();const k=inspectedObject?.kind==='building'?inspectedObject.k:null;if(k!==null&&build[k]===31){const wear=trapDurability828(k);document.getElementById('objectInfoName').textContent=wear?'防衛罠':'壊れた防衛罠';document.getElementById('objectInfoDetails').textContent='耐久 '+wear+' / 5'+(wear?' · 踏むごとに1消費':' · 修理するまで利用不可');}};
 function childArrivalReady829(){return colonyDay>=2&&chapter111.completed.includes(0)&&!childJoined&&!residents.some(r=>r.kind==='child')&&!arrivalEvent;}
@@ -11061,7 +11125,7 @@ function researchActive829(){return appMode==='game'&&!paused&&!saveBusy&&!arriv
 function weatherTemperature829(w){return w.type==='heat'||w.type==='volcanicHeat'?10:w.type==='snow'?-4:w.type==='blizzard'?-8:0;}
 function flammable829(k){if(!Number.isInteger(k)||k<0||k>=W*H||ground[k]>=6||natural[k])return false;const b=build[k];if(b)return coreByMat186.get(wallKinds[k]??1)?.kind==='wood';const r=resourceAt(k%W,Math.floor(k/W));return !!(r&&r.kind!=='kurupi')||!!roofs[k];}
 const spreadOffsets829=[];for(let y=-2;y<=2;y++)for(let x=-2;x<=2;x++)if(x*x+y*y<=4&&(x||y))spreadOffsets829.push([x,y]);
-function spreadFire829(k,f,dt,weatherRain){f.spread829=(f.spread829||0)+dt;const interval=HOUR90/6;if(f.spread829<interval)return;f.spread829%=interval;if(f.heat<=0||fires157.size>=32)return;const x=k%W,y=Math.floor(k/W),sequence=Math.floor(f.age/interval);for(const[dx,dy]of spreadOffsets829){const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=W||yy>=H)continue;const target=idx(xx,yy);if(fires157.has(target)||!flammable829(target))continue;const chance=(weatherRain&&!roofs[target]?.01:.08)*f.heat;if(worldHash(k,target,sequence+WORLD_SEED)%10000<chance*10000)ignite157(target);}}
+function spreadFire829(k,f,dt,weatherRain){f.spread829=(f.spread829||0)+dt;const interval=HOUR90/6;if(f.spread829<interval)return;f.spread829%=interval;if(f.heat<=0||fires157.size>=32)return;const x=k%W,y=Math.floor(k/W),sequence=Math.floor(f.age/interval);for(const[dx,dy]of spreadOffsets829){const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=W||yy>=H)continue;const target=idx(xx,yy);if(fires157.has(target)||!flammable829(target))continue;const chance=(weatherRain&&!roofs[target]?.01:.08)*f.heat*(1-(DEFENCE_HP162[build[target]]||build[target]===31?DEFENCE_EFFECT162[wallKinds[target]]?.spread||0:0));if(worldHash(k,target,sequence+WORLD_SEED)%10000<chance*10000)ignite157(target);}}
 function tickDrought829(dt,w,state){if(w.type!=='heat'&&w.type!=='volcanicHeat')return;state.dryElapsed829=(state.dryElapsed829||0)+dt;while(state.dryElapsed829>=HOUR90){state.dryElapsed829-=HOUR90;state.drySequence829=(state.drySequence829||0)+1;const seq=state.drySequence829;if(worldHash(colonyDay,WORLD_SEED,8290+seq)%10000>=(w.type==='volcanicHeat'?150:100))continue;for(let n=0;n<16;n++){const k=worldHash(seq,n+colonyDay,WORLD_SEED)%(W*H);if(!roofs[k]&&flammable829(k)&&ignite157(k))break;}}}
 // One viewport-only precipitation renderer. All adverse-weather dimming shares one soft light mask.
 const weatherMask829=document.createElement('canvas');
@@ -11291,7 +11355,7 @@ const roofWalkBefore834=raidWalkable;raidWalkable=function(x,y,a){if(a?.indoor83
 const reachBefore834=enemyReach102;enemyReach102=function(a,target){if(airEntry834(a)&&roofs[idx(target.x,target.y)]&&!a.indoor834&&!roofs[idx(a.x,a.y)])return false;return reachBefore834(a,target);};
 function markBaseAlert834(){for(const e of animals)if(e.hostile&&e.hp>0)e.baseAlertUntil196=simTime+HOUR90;raidAwareness196.key='';}
 function retaliateBaseAttack834(a,origin){for(const r of residents)if(fighter200(r))assignRetaliation200(r,a,origin);}
-function roofAttack834(a,k){if(!roofs[k])return;const hp=Math.max(0,roofHp834(k)-raidAttackPower133(Math.max(8,WILDLIFE[a.species].attack||12)));roofState834().health[k]=hp;a.attackAt=simTime+3;a.attackFx90={at:simTime,dx:(k%W-a.x)*TILE,dy:(Math.floor(k/W)-a.y)*TILE};a.roofFx834={k,at:simTime};markBaseAlert834();retaliateBaseAttack834(a,{x:k%W,y:Math.floor(k/W)});sound('combatHit96');if(hp<=0){roofs[k]=0;delete roofState834().health[k];unregisterHoly('r',k);paidMaterials.delete('r:'+k);smokeRevision++;shadowRevision++;invalidateRoomTopology();mark(k%W,Math.floor(k/W));const state=raidState203(a);if(!state.destroyed.includes(k))state.destroyed.push(k);if(state.destroyed.length>=state.limit)raidWithdraw203(a);a.roofEntry834=k;a.roofTask834={k,entry:true};a.raidPath=[];raidState203(a).nextPlan=0;notifyColony('敵が屋根を破壊したよ。室内へ侵入できる穴が開いているよ。');}}
+function roofAttack834(a,k){if(!roofs[k])return;const hp=Math.max(0,roofHp834(k)-raidAttackPower133(Math.max(8,WILDLIFE[a.species].attack||12)));roofState834().health[k]=hp;a.attackAt=simTime+enemyAttackInterval162(a,3);a.attackFx90={at:simTime,dx:(k%W-a.x)*TILE,dy:(Math.floor(k/W)-a.y)*TILE};a.roofFx834={k,at:simTime};markBaseAlert834();retaliateBaseAttack834(a,{x:k%W,y:Math.floor(k/W)});sound('combatHit96');if(hp<=0){roofs[k]=0;delete roofState834().health[k];unregisterHoly('r',k);paidMaterials.delete('r:'+k);smokeRevision++;shadowRevision++;invalidateRoomTopology();mark(k%W,Math.floor(k/W));const state=raidState203(a);if(!state.destroyed.includes(k))state.destroyed.push(k);if(state.destroyed.length>=state.limit)raidWithdraw203(a);a.roofEntry834=k;a.roofTask834={k,entry:true};a.raidPath=[];raidState203(a).nextPlan=0;notifyColony('敵が屋根を破壊したよ。室内へ侵入できる穴が開いているよ。');}}
 function stepRoofEnemy834(a,dt){if(a.hp<=0||!airEntry834(a)||a.stunnedUntil186>simTime||a.breach830||raidState203(a).phase==='withdraw'){a.roofTask834=null;return false;}const current=idx(a.x,a.y);if((a.roofTask834||a.roofEntry834!==undefined)&&raidPeople203().some(r=>!roofs[idx(r.x,r.y)]&&Math.hypot(r.rx-a.rx,r.ry-a.ry)<=enemyRange102(a,r)*TILE&&raidVisible92(a,r)&&enemyReach102(a,r))){a.roofTask834=null;delete a.roofEntry834;return false;}if(a.roofEntry834!==undefined){const entry=a.roofEntry834;if(roofs[entry]){delete a.roofEntry834;a.roofTask834=null;}else if(current===entry){a.indoor834={entry};delete a.roofEntry834;a.roofTask834=null;a.raidPath=[];}else if(WILDLIFE[a.species].flying){const occupied=raidPeople203().find(r=>idx(r.x,r.y)===entry);if(occupied&&enemyReach102(a,occupied)&&Math.hypot(a.rx-occupied.rx,a.ry-occupied.ry)<=enemyRange102(a,occupied)*TILE){delete a.roofEntry834;a.roofTask834=null;return false;}if(!a.raidPath?.length&&simTime>=(a.roofEntryRetry834||0)){a.roofEntryRetry834=simTime+1;const route=raidFind203(a,new Map([[entry,{kind:'approach',x:entry%W,y:Math.floor(entry/W)}]]));a.raidPath=route?.path||[];a.roofEntryFails834=route?0:(a.roofEntryFails834||0)+1;if(a.roofEntryFails834>=3){delete a.roofEntry834;a.roofTask834=null;a.roofScan834=simTime+3;raidState203(a).nextPlan=0;return false;}}a.roofTask834={k:entry,entry:true};raidMove203(a,dt);return true;}else{a.roofTask834=null;return false;}}if(a.indoor834&&!roofs[current]&&current!==a.indoor834.entry&&!roomInterior[current])delete a.indoor834;if(a.indoor834||roofs[current])return false;let k=a.roofTask834?.k;if(k===undefined||!roofs[k]){a.roofTask834=null;if(simTime<(a.roofScan834||0))return false;a.roofScan834=simTime+1.5;const targets=raidPeople203().filter(r=>roofs[idx(r.x,r.y)]&&Math.hypot(r.x-a.x,r.y-a.y)<=12).sort((p,q)=>Math.hypot(p.x-a.x,p.y-a.y)-Math.hypot(q.x-a.x,q.y-a.y));if(!targets.length)return false;const r=targets[0],candidates=[];for(let y=Math.max(1,r.y-4);y<=Math.min(H-2,r.y+4);y++)for(let x=Math.max(1,r.x-4);x<=Math.min(W-2,r.x+4);x++){const n=idx(x,y);if(roofs[n]&&RAID_NAV203.some(([dx,dy])=>!roofs[idx(x+dx,y+dy)]))candidates.push({k:n,x,y,d:Math.hypot(x-a.x,y-a.y)});}candidates.sort((p,q)=>p.d-q.d);for(const c of candidates.slice(0,4)){if(Math.hypot(a.x-c.x,a.y-c.y)<=2.1){k=c.k;a.roofTask834={k};break;}if(WILDLIFE[a.species].flying){const goals=raidGoals203([{kind:'approach',x:c.x,y:c.y}]),route=raidFind203(a,goals);if(route){k=c.k;a.roofTask834={k};a.raidPath=route.path;break;}}}if(k===undefined)return false;}
  const x=k%W,y=Math.floor(k/W),range=WILDLIFE[a.species].flying?1.65:2.1;a.state='屋根を破って侵入しようとしている';if(Math.hypot(a.rx-x*TILE,a.ry-y*TILE)<=range*TILE){a.raidPath=[];if(simTime>=(a.attackAt||0))roofAttack834(a,k);return true;}if(a.raidPath?.length)raidMove203(a,dt);else{a.roofTask834=null;a.roofScan834=simTime+1.5;}return !!a.roofTask834;}
 const breachBefore834=stepBreach830;stepBreach830=function(a,dt){const prev=a.breach830,out=breachBefore834(a,dt);if(!prev&&a.breach830&&roofs[idx(...a.breach830.to)]){const k=idx(...a.breach830.to);delete a.breach830;a.nextBreach830=simTime;a.roofTask834={k};}return out;};
@@ -11897,7 +11961,7 @@ function stepGuard842(r,p,e,dt){
  if(d.attackTarget140!==undefined){d.mustMove842=true;if(stepFallAttack140(r,dt))return;}
  const dist=Math.hypot(r.rx-hero.rx,r.ry-hero.ry)/TILE,worn=weaponOf(r),enemy=dist<=FALL_RULES842.join&&(!worn.ammo||r.ammo>0)&&guardEnemy842(r,hero,p,e);
  d.mustMove842=dist>FALL_RULES842.escort||!!enemy;
- if(enemy){const w=weaponOf(r),reach=Math.hypot(enemy.rx-r.rx,enemy.ry-r.ry)/TILE;if(reach<=w.range+.05&&clearShot(r,enemy)){
+ if(enemy){const w=defenceShotWeapon162(r,enemy,weaponOf(r)),reach=Math.hypot(enemy.rx-r.rx,enemy.ry-r.ry)/TILE;if(w&&reach<=w.range+.05){
    d.mustMove842=false;
    if(!r.job?.fall842||r.job.animalId!==enemy.id)r.job={type:'hunt',animalId:enemy.id,x:enemy.x,y:enemy.y,need:4,progress:0,fall842:true};
    r.path=[];stepHunt(dt);r.state='守り人：救護者を護衛・迎撃中';return;
@@ -17119,4 +17183,258 @@ function setHudHidden156(hidden){
 hudVisibility156.onclick=()=>{if(appMode==='game')setHudHidden156(!hudHidden156);};
 const showTitleBeforeHud156=showTitle;
 showTitle=function(...args){setHudHidden156(false);return showTitleBeforeHud156(...args);};
+</script>
+
+<script>
+const defenceTypes162=[36,37,38,31];
+const defenceMaterials162=[...regularMaterials816];
+const defenceRoles162={36:'侵入と射線を遮る高耐久の柵',37:'開閉して通行を確保する門',38:'内側から外側へ射撃できる壁',31:'踏んだ敵にダメージとスタンを与える罠'};
+const defenceCosts162={36:1.5,37:1.65,38:1.3,31:1.15};
+const defenceName162=(b,m)=>(m===glassMat186?'シルヴァ氷晶石':CONSTRUCTION_MATERIALS[m]?.name||CONSTRUCTION_MATERIALS[1].name)+'の'+BUILD_NAMES[b];
+const defenceBuildMaterials162=buildMaterials;
+buildMaterials=function(b){return defenceType162(b)?defenceMaterials162.slice():defenceBuildMaterials162(b);};
+const defenceResearch162=requiredBuildingResearch103;
+requiredBuildingResearch103=function(b,m){
+ if(!defenceType162(b))return defenceResearch162(b,m);
+ return [...new Set([...defenceResearch162(b,1),...defenceResearch162(2,m)])];
+};
+for(const b of defenceTypes162){
+ SINGLE_COLOUR195.add(b);
+ MOVABLE_FURNITURE.add(b);
+ genericBuilds8104.delete(b);
+ const id=defenceResearch162(b,1)[0],d=knowledgeById184.get(id);
+ if(d)d.unlocks=BUILD_NAMES[b]+'を解放。'+defenceRoles162[b]+'。素材は対応する壁の知識を習得すると選べるよ。';
+ for(const m of defenceMaterials162){
+  const t=registerPortable865(b,m);
+  MATERIALS[t].name=defenceName162(b,m)+'（完成品）';
+ }
+}
+const defenceRecipe162=jobRecipe;
+jobRecipe=function(j,...args){
+ if(j.type&&j.type!=='build'||j.recipe||!defenceType162(j.buildType))return defenceRecipe162(j,...args);
+ const m=j.material??1,b=j.buildType,item=CONSTRUCTION_MATERIALS[m]?.item;
+ if(item===undefined)return defenceRecipe162(j,...args);
+ const wall=defenceRecipe162({buildType:2,material:m}),base=wall.reduce((sum,n)=>sum+n,0),out=MATERIALS.map(()=>0);
+ out[item]=Math.max(base+1,Math.ceil(base*defenceCosts162[b]));
+ return out;
+};
+const defenceMaxBefore162=buildingMaxHp;
+buildingMaxHp=function(k){
+ const b=build[k],m=wallKinds[k];
+ if(!DEFENCE_HP162[b])return defenceMaxBefore162(k);
+ const entry=professionalBuildings863()[k];
+ return Math.round(defenceHp162(b,m,knowledgeOwned184.has('fortification102'))*(entry?.type===b&&entry.material===m?1+entry.bonus:1));
+};
+function defenceEffectText162(b,m){
+ const e=DEFENCE_EFFECT162[m]||{},lines=[],pct=n=>Math.round(n*100);
+ if(e.siege&&DEFENCE_HP162[b])lines.push('破城ダメージ −'+pct(e.siege)+'％');
+ if(e.spread)lines.push('延焼確率 −'+pct(e.spread)+'％');
+ if(e.repair)lines.push('修理素材 −'+pct(e.repair)+'％（端数切り上げ）');
+ if(b===38){
+  if(e.range)lines.push('窓越しの射程 ＋1マス');
+  if(e.hit)lines.push('窓越しの命中率 ＋'+pct(e.hit)+'ポイント');
+  if(e.crit)lines.push('窓越しのクリティカル率 ＋'+pct(e.crit)+'ポイント');
+ }
+ if(b===31){
+  if(e.burn)lines.push('炎上 '+pct(e.burn)+'％ · 6秒間に毎秒'+(defenceTrapStats162(m).damage*.12).toFixed(1)+'ダメージ');
+  if(e.poison)lines.push('毒 '+pct(e.poison)+'％ · 15秒間に毎秒'+(defenceTrapStats162(m).damage*.035).toFixed(2)+'ダメージ、攻撃速度 −20％');
+  if(e.stun)lines.push('スタン時間 ＋0.5秒');
+ }
+ return lines;
+}
+function defenceSummary162(b,m,o,k){
+ const lines=[defenceName162(b,m)],bonus=knowledgeOwned184.has('fortification102');
+ if(b===31){
+  const d=defenceTrapStats162(m);
+  lines.push('ダメージ '+d.damage+' · 作動 '+(k===undefined?d.uses:trapDurability828(k)+' / '+d.uses)+'回 · スタン '+d.stun.toFixed(2)+'秒');
+ }else{
+  const hp=k===undefined?defenceHp162(b,m,bonus):buildingMaxHp(k);
+  lines.push((k===undefined?'最大HP '+hp:'HP '+Math.ceil(buildingHealth.get(k)??hp)+' / '+hp)+' · 同素材の壁 '+defenceWallHp162(m)+' HP'+(bonus?' · 防衛補強 ＋25％':''));
+ }
+ if(b===38)lines.push('射撃方向 '+['↓ 南','← 西','↑ 北','→ 東'][o&3]+'（内側 → 外側）');
+ lines.push('建築 '+jobRecipe({buildType:b,material:m}).flatMap((q,t)=>q?[MATERIALS[t].name+' ×'+q]:[]).join('、'));
+ if(k!==undefined&&(b===31?trapDurability828(k)===0:(buildingHealth.get(k)??Infinity)<buildingMaxHp(k)))lines.push('修理 '+MATERIALS[CONSTRUCTION_MATERIALS[m].item].name+' ×'+defenceRepairCost162(k));
+ return lines.concat(defenceEffectText162(b,m)).join('\n');
+}
+const defenceColourSprite162=colourSprite;
+colourSprite=function(b,color,original,m,...args){
+ if(!defenceType162(b))return defenceColourSprite162(b,color,original,m,...args);
+ const o=original.direction||0,image=defenceImage162(b,m,o,0,original.broken828?1:0);
+ return {...original,image,sx:0,sy:0,sw:64,sh:80,w:32,h:40,flip:false};
+};
+const defenceMenu162=refreshBuildMenu;
+refreshBuildMenu=function(...args){
+ const result=defenceMenu162(...args),host=document.getElementById('buildItems'),b=groupChoice(buildCategory);
+ if(defenceType162(b)&&recipeUnlockedFor(b,placementMaterial)&&host.querySelector('.buildVariants')){
+  const detail=document.createElement('small');detail.className='defenceDetails162';
+  detail.textContent=defenceSummary162(b,placementMaterial,placementOrientation);
+  host.append(detail);
+  for(const button of host.querySelectorAll('[data-material]'))button.title=defenceSummary162(b,Number(button.dataset.material),placementOrientation);
+ }
+ return result;
+};
+Object.assign(refreshBuildMenu,defenceMenu162);
+const defenceInfo162=refreshObjectInfo;
+refreshObjectInfo=function(...args){
+ const out=defenceInfo162(...args),k=inspectedObject?.kind==='building'?inspectedObject.k:undefined,b=build[k];
+ if(defenceType162(b)){
+  textIfChanged168(document.getElementById('objectInfoName'),defenceName162(b,wallKinds[k]));
+  const details=document.getElementById('objectInfoDetails');
+  details.classList.add('defenceDetails162');
+  textIfChanged168(details,defenceSummary162(b,wallKinds[k],orientations[k],k).split('\n').slice(1).join('\n'));
+ }else document.getElementById('objectInfoDetails').classList.remove('defenceDetails162');
+ return out;
+};
+const defenceKnowledge162=paintKnowledgeDetail184;
+paintKnowledgeDetail184=function(d){
+ const out=defenceKnowledge162(d);
+ if(!d||!knowledgeKnown184(d))return out;
+ const types=d.id==='fortification102'?[36,37,38]:defenceType162(d.buildType)?[d.buildType]:[];
+ for(const b of types){
+  const row=document.createElement('div');row.className='knowledgeDetailHead184';
+  row.append(iconKnowledge184({id:d.id,buildType:b,material:1,revealAny:[],revealAll:[]},32),document.createTextNode(BUILD_NAMES[b]+' · '+defenceRoles162[b]));
+  document.getElementById('knowledgeDetail184').append(row);
+ }
+ return out;
+};
+const defenceStyle162=document.createElement('style');
+defenceStyle162.textContent='.defenceDetails162{white-space:pre-line;line-height:1.45}.buildVariants+.defenceDetails162{display:block;padding:6px 9px;color:#72536c}';
+document.head.append(defenceStyle162);
+
+// Terrain-connected rails sit under the existing sprite depth sorting.
+const defenceArt162=new Map();
+function defenceMask162(x,y,b,o){
+ let mask=0;
+ for(let dir=0;dir<4;dir++){
+  if(b===37&&dir%2===o%2)continue;
+  const [dx,dy]=DEFENCE_DIRECTIONS162[dir],nx=x+dx,ny=y+dy;
+  if(nx<0||ny<0||nx>=W||ny>=H)continue;
+  const k=idx(nx,ny),other=build[k];
+  if(other===2||other===36||other===38||other===37&&orientations[k]%2!==dir%2)mask|=1<<dir;
+ }
+ return mask;
+}
+function defenceImage162(b,m,o,mask,state){
+ const key=[b,m,o,mask,state].join(':'),cached=defenceArt162.get(key);
+ if(cached)return cached;
+ const image=document.createElement('canvas');image.width=64;image.height=80;
+ const g=image.getContext('2d');g.scale(2,2);
+ const material=constructionMaterials816.get(m),wood=material?.kind==='wood',ice=m===glassMat186;
+ const fill=material?.color||'#bb8c73',light=ice?'#e4fbff':wood?'#f4ce9c':'#e6d5cf',shade=ice?'#34677d':wood?'#4b2e25':'#3f343d';
+ function block(x,y,w,h){
+  g.fillStyle=shade;g.fillRect(x,y,w,h);
+  g.fillStyle=fill;g.fillRect(x+1,y+1,Math.max(0,w-2),h-2);
+  g.fillStyle=light;g.globalAlpha=.65;g.fillRect(x+1,y+1,w-2,2);g.globalAlpha=1;
+  g.fillStyle=shade;g.globalAlpha=.42;
+  if(wood)for(let i=y+5;i<y+h-1;i+=3)g.fillRect(x+2,i,Math.max(0,w-5-(i%3)),.6);
+  else for(let i=y+5;i<y+h-1;i+=5){g.fillRect(x+1,i,w-2,.8);g.fillRect(x+Math.max(1,w*(i%2?.35:.65)),i-4,.8,4);}
+  g.globalAlpha=1;
+ }
+ if(b===31){
+  block(1,25,30,13);block(4,23,24,4);
+  for(let i=0;i<5;i++){const x=5+i*5;g.fillStyle=shade;g.beginPath();g.moveTo(x-2,34);g.lineTo(x+(state?2:0),state?31:22-i%2*2);g.lineTo(x+3,34);g.fill();g.strokeStyle=light;g.lineWidth=.75;g.stroke();}
+ }else{
+  const horizontal=o%2===0,high=b===38?15:19,railY=29-high;
+  if(mask&4)block(12,0,8,railY+8);
+  if(mask&1)block(12,railY+10,8,40-railY-10);
+  if(mask&2)block(0,railY+3,13,10);
+  if(mask&8)block(19,railY+3,13,10);
+  if(b===37){
+   if(horizontal){if(state<4){const leaf=Math.max(3,11-state*2);block(5,railY+1,leaf,high+5);block(27-leaf,railY+1,leaf,high+5);}block(0,railY,6,high+8);block(26,railY,6,high+8);}
+   else{if(state<4){const leaf=Math.max(4,15-state*3);block(12,railY-1,8,leaf);block(12,railY+high+10-leaf,8,leaf);}block(11,railY-5,10,7);block(11,railY+high,10,8);}
+  }else if(b===38){
+   if(horizontal){block(0,railY+5,32,high+6);g.fillStyle=shade;g.fillRect(9,railY+9,14,3);}
+   else{block(10,railY,12,high+15);g.fillStyle=shade;g.fillRect(o===1?10:17,railY+10,5,8);}
+  }else{
+   if(horizontal||mask&10)block(mask&2?0:2,railY+5,mask&2&&mask&8?32:28,high);
+   if(!horizontal||mask&5)block(12,railY,8,high+10);
+   block(12,railY,8,high+7);
+  }
+ }
+ if(defenceArt162.size>=384)defenceArt162.delete(defenceArt162.keys().next().value);
+ defenceArt162.set(key,image);return image;
+}
+const defenceDraw162=drawBuildingCell;
+drawBuildingCell=function(x,y,b,o=orientations[idx(x,y)],c=0,m=wallKinds[idx(x,y)]){
+ if(!defenceType162(b))return defenceDraw162(x,y,b,o,c,m);
+ const k=idx(x,y),installed=build[k]===b;
+ const state=b===37&&installed?Math.floor((doors.get(k)?.progress||0)*4):b===31&&installed&&trapDurability828(k)===0?1:0;
+ const mask=b===31?0:defenceMask162(x,y,b,o);
+ drawAtlasImage84(ctx,defenceImage162(b,m,o,mask,state),x*TILE,y*TILE-8,32,40);
+ if(installed&&DEFENCE_HP162[b]&&buildingHealth.has(k)){
+  const fraction=buildingHealth.get(k)/buildingMaxHp(k);
+  if(fraction<1){ctx.fillStyle='#35242edd';ctx.fillRect(x*TILE+3,y*TILE-8,26,3);ctx.fillStyle='#e7c06f';ctx.fillRect(x*TILE+3,y*TILE-8,26*Math.max(0,fraction),3);}
+ }
+};
+const defencePreview162=drawBlueprint;
+drawBlueprint=function(j){
+ const out=defencePreview162(j);
+ if(j.type==='build'&&j.buildType===38){
+  const [dx,dy]=DEFENCE_DIRECTIONS162[(j.orientation||0)&3],x=j.x*TILE+16,y=j.y*TILE+16;
+  ctx.save();ctx.strokeStyle='#fff1a2';ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(x-dx*6,y-dy*6);ctx.lineTo(x+dx*11,y+dy*11);ctx.lineTo(x+dx*5+dy*4,y+dy*5-dx*4);
+  ctx.moveTo(x+dx*11,y+dy*11);ctx.lineTo(x+dx*5-dy*4,y+dy*5+dx*4);ctx.stroke();ctx.restore();
+ }
+ return out;
+};
+function applyNewDefenceResearch162(){
+ function adjusted(k,h,types,kinds,profession){
+  const b=types[k],m=kinds[k],entry=profession?.[k];
+  if(!DEFENCE_HP162[b])return h;
+  const ratio=entry?.type===b&&entry.material===m?1+entry.bonus:1;
+  const before=Math.round(defenceHp162(b,m,false)*ratio),after=Math.round(defenceHp162(b,m,true)*ratio);
+  return h*after/before;
+ }
+ for(const [k,h] of buildingHealth)if(DEFENCE_HP162[build[k]])buildingHealth.set(k,adjusted(k,h,build,wallKinds,professionalBuildings863()));
+ for(const [id,w] of worlds103)if(id!==loadedMap103)
+  w.maps.buildingHealth=w.maps.buildingHealth.map(([k,h])=>[k,adjusted(k,h,w.arrays.build,w.arrays.wallKinds,w.scalars.campaign101?.professionalBuildings863)]);
+}
+function defenceLegacyMax162(b,m,reinforced){
+ if(m===6||m===4||m===5){
+  const v=HEAVEN167.find(v=>v.m===m);
+  if(m<6)return Math.round(defenceLegacyMax162(b,v.base,reinforced)*[1.3,1.6][m-4]);
+ }
+ if(m<=5&&DEFENCE_HP162[b])return {36:120,37:220,38:300}[b];
+ const max=b===3||DEFENCE_HP162[b]?Math.round(defenceWallHp162(m)/2):defenceWallHp162(m);
+ return Math.round(max*(reinforced&&[2,3].includes(b)?1.25:1));
+}
+function defenceNewMax162(b,m,reinforced){
+ return DEFENCE_HP162[b]?defenceHp162(b,m,reinforced):b===3?Math.round(defenceWallHp162(m)/2):defenceWallHp162(m);
+}
+function rescaleDefenceHealth162(h,b,m,reinforced,bonus=0){
+ const before=Math.round(defenceLegacyMax162(b,m,reinforced)*(1+bonus)),after=Math.round(defenceNewMax162(b,m,reinforced)*(1+bonus));
+ return Math.max(0,Math.min(after,h*after/before));
+}
+const defenceSnapshot162=regionSnapshot103;
+regionSnapshot103=function(){const s=defenceSnapshot162();s.defenceBalance162=1;return s;};
+const defenceLoad162=applyColonySnapshot;
+applyColonySnapshot=function(input,...args){
+ if(input?.defenceBalance162===1||!input?.arrays?.build)return defenceLoad162(input,...args);
+ const copy=saveCopy851(input,true);
+ const reinforced=!!(copy.knowledge184?.acquired||copy.research?.discoveries||[]).includes('fortification102');
+ function migrate(s){
+  if(!s?.arrays?.build||s.defenceBalance162===1)return;
+  s.defenceBalance162=1;
+  const {build:types,wallKinds:kinds,natural:rocks}=s.arrays;
+  s.buildingHealth=s.buildingHealth?.map(([k,h])=>{
+   const b=types[k],m=kinds?.[k]??0,entry=s.campaign101?.professionalBuildings863?.[k];
+   if((!DEFENCE_HP162[b]&&!(reinforced&&[2,3].includes(b)))||rocks?.[k]||!Number.isFinite(h))return [k,h];
+   const bonus=entry?.type===b&&entry.material===m?entry.bonus:0;
+   return [k,rescaleDefenceHealth162(h,b,m,reinforced,bonus)];
+  });
+  function payload(p,b,m){
+   if(!p||!DEFENCE_HP162[b]||!Number.isFinite(p.health))return;
+   p.health=rescaleDefenceHealth162(p.health,b,m,reinforced,p.professional?.bonus||0);
+  }
+  for(const stack of [...(s.drops||[]),...(s.containers||[]).flatMap(([,slots])=>slots)]){
+   const def=portableByType865.get(stack.type);
+   if(def)payload(stack.furniture865,def.b,def.m);
+  }
+  for(const j of s.jobs||[]){payload(j.payload,j.buildType,j.material);payload(j.portablePayload865,j.buildType,j.material);}
+ }
+ migrate(copy);
+ for(const w of copy.worlds103||[])migrate(w.snapshot);
+ return defenceLoad162(copy,...args);
+};
+
 </script>
