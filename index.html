@@ -208,7 +208,7 @@ window.systemsReady195=false;
 const SINGLE_COLOUR195=new Set([11,13,14,15,20,21,27,28,29,30,31,33,35,39,40,41,42,43,44,45,46,47,50,51,52,53,54,55,56,57]);
 const knowledgeCategories195={'建築':['建材','家具','生産','設備'],'生活':['食事','暮らし','医療'],'戦闘':['武器','防具','防衛'],'神秘':['神力','天環・転送']};
 
-const GAME_VERSION="0.8.159";
+const GAME_VERSION="0.8.160";
 function setUIValue8106(el,key,value){if(String(el[key])!==String(value))el[key]=value;}
 let startupReady=false;addEventListener('keydown',e=>{if(!startupReady&&e.target.id!=='loadingRetry'){e.preventDefault();e.stopImmediatePropagation()}},{capture:true});
 const TILE=32,W=200,H=160,CHUNK=16;const canvas=document.getElementById('c');let ctx=canvas.getContext('2d',{alpha:true});const DPR=Math.min(devicePixelRatio||1,2);function resize(){canvas.width=innerWidth*DPR;canvas.height=innerHeight*DPR;ctx.setTransform(DPR,0,0,DPR,0,0)}addEventListener('resize',resize);resize();
@@ -14545,7 +14545,7 @@ endWorldTransition884=function(g=transition884.generation){const current=g===tra
 // Simulation dt already excludes pauses and includes the selected speed. Remainder belongs to the patient.
 const lpBefore894=patientLpLoss;
 patientLpLoss=function(r,dt){let loss=lpBefore894(r,dt);const d=r.downed;if(!d||r.hp>0||!(dt>0))return loss;const resting=d.bedK!==undefined&&isBedType816(build[d.bedK])&&d.bedK===idx(r.x,r.y)&&!d.carriedBy;
- if(!resting){const period=HOUR90/6,elapsed=(Number.isFinite(d.outsideBedLp894)?d.outsideBedLp894:0)+dt,steps=Math.floor((elapsed+1e-9)/period);d.outsideBedLp894=Math.max(0,elapsed-steps*period);loss+=steps*(NURSING_RULES.lpMax/100);}
+ if(!resting){const period=HOUR90/6,elapsed=(Number.isFinite(d.outsideBedLp894)?d.outsideBedLp894:0)+dt,steps=Math.floor((elapsed+1e-9)/period);d.outsideBedLp894=Math.max(0,elapsed-steps*period);loss+=steps*(NURSING_RULES.lpMax*.02);}
  return loss;
 };
 const placementBefore894=drawPlacementPreview;
