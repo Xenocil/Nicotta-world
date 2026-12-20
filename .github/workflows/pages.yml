@@ -1,0 +1,45 @@
+name: Publish Nicotta World
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify original videos and assemble site
+        shell: bash
+        run: |
+          set -euo pipefail
+          for ext in mp4 webm; do
+            file="Resources/cinematics/prologue-watercolor-ja.$ext"
+            oid=$(git show "HEAD:$file" | sed -n 's/^oid sha256://p')
+            [[ "$oid" =~ ^[0-9a-f]{64}$ ]]
+            curl -fsSL --retry 3 "https://media.githubusercontent.com/media/$GITHUB_REPOSITORY/$GITHUB_SHA/$file" -o "$file"
+            echo "$oid  $file" | sha256sum -c -
+          done
+          mkdir _site
+          cp -a *.html Resources Sounds _site/
+          test "$(du -sb _site | cut -f1)" -lt 1000000000
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4
